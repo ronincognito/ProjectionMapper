@@ -258,6 +258,9 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
   background: rgba(22, 24, 29, .94); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0008;
 }
 .align-bar[hidden] { display: none; }
+.aligning :is(.shape-tools, .canvas-tools, .top-actions, .panel.left, .panel.right, .keys-help) {
+  opacity: .35; transition: opacity .15s;
+}
 .align-msg { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .align-tip { color: var(--muted); font-size: 11px; }
 .badge {

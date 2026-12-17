@@ -201,7 +201,7 @@ function zoomAt(newZoom, sx, sy) {
 /** Zoom buttons / keys: on the selected corner, else the center of the selected shape,
  *  else the stage center. A selected corner or shape is brought to the middle of the stage. */
 function zoomBy(factor) {
-  const s = selShape();
+  const s = align ? null : selShape();
   const v = !s ? null : view.selectedVertex >= 0 ? s.verts[view.selectedVertex] : centroid(s.verts);
   const [sx, sy] = v ? toPx(v) : [fit.W / 2, fit.H / 2];
   zoomAt(zoom * factor, sx, sy);
@@ -1418,6 +1418,7 @@ window.addEventListener('keydown', (e) => {
     case 'q': addQuad(); break;
     case 'p': setMode(mode === 'draw' ? 'select' : 'draw'); break;
     case 'n': if (!mod) setCanvasPref('names', !canvasPrefs.names); break;
+    case 's': if (!mod) setCanvasPref('snap', !canvasPrefs.snap); break;
     default:
   }
 });
@@ -1435,7 +1436,7 @@ function setCanvasPref(key, value) {
 }
 const canvasMenuItems = () => [
   { label: 'Show shape names', kbd: 'N', checked: canvasPrefs.names, action: () => setCanvasPref('names', !canvasPrefs.names) },
-  { label: 'Snap to corners and edges', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
+  { label: 'Snap to corners and edges', kbd: 'S', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
   'sep',
   { label: 'Auto-update scenes', checked: canvasPrefs.autoScenes, action: () => setCanvasPref('autoScenes', !canvasPrefs.autoScenes) },
   'sep',
@@ -1492,6 +1493,7 @@ stage.addEventListener('dragover', (e) => {
   e.dataTransfer.dropEffect = 'copy';
 });
 stage.addEventListener('drop', (e) => {
+  if (align) { e.preventDefault(); return; }
   const file = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith('image/'));
   if (!file) return;
   e.preventDefault();
@@ -1529,6 +1531,14 @@ function startAlign(a) {
     ? 'No test pattern found: drag the four corners onto the corners of the projected image.'
     : 'Check the four corners: each should sit on a corner of the projected test pattern.';
   $('#align-bar').hidden = false;
+  setAlignLock(true);
+}
+
+/** While aligning, everything except the zoom controls and the alignment bar is dimmed and inert. */
+const ALIGN_LOCKED = ['.shape-tools', '.canvas-tools', '.top-actions', '.panel.left', '.panel.right', '#keys-help'];
+function setAlignLock(on) {
+  document.body.classList.toggle('aligning', on);
+  for (const sel of ALIGN_LOCKED) document.querySelectorAll(sel).forEach((n) => { n.inert = on; });
 }
 
 function realignPhoto() {
@@ -1546,6 +1556,7 @@ function finishAlign(apply) {
   updateZoomLabel();
   $('#preview').style.visibility = '';
   $('#align-bar').hidden = true;
+  setAlignLock(false);
   if (!apply) { if (a.isNew) a.bitmap.close?.(); return; }
   if (a.isNew) {
     photoBitmap = a.bitmap; // already decoded
