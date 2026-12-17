@@ -1,0 +1,1546 @@
+// Editor: draw/align shapes, assign effects per group, tempo, audio, scenes.
+// It is the single source of truth and pushes state to the output window.
+import { Renderer } from './renderer.js';
+import { EFFECTS, MAX_VERTS } from './shaders.js';
+import { pointInPolygon, closestOnSegment, centroid } from './geometry.js';
+import { drawTestPattern } from './testpattern.js';
+import { now, beatsAt, retime } from './clock.js';
+import { AudioInput } from './audio.js';
+import { channel } from './sync.js';
+import { MediaManager, putFile, cleanupFiles, listCameras, requestCameraAccess } from './media.js';
+import {
+  defaultProject, normalizeProject, loadProject, saveProject,
+  makeGroup, makeShape, quadAt, newId, SPEEDS, LOOK_KEYS,
+} from './project.js';
+
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (k === 'class') node.className = v;
+    else if (k in node) node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null) node.append(c);
+  return node;
+}
+
+// ---------------------------------------------------------------- state
+let state = loadProject() || defaultProject();
+let outputSize = { w: 1920, h: 1080 };
+let outputConnected = false;
+const view = { calib: true, testPattern: false, blackout: false, selectedId: null, selectedVertex: -1 };
+let selectedGroupId = state.groups[0].id;
+let groupFocused = false; // true when the group itself was clicked (so Delete targets the group)
+let activeSceneDirty = false; // live look differs from the active scene
+
+// The active scene (last recalled / saved / updated) lives in the project state,
+// so undo and redo restore it together with the look it belongs to.
+const activeScene = () => state.scenes.find((sc) => sc.id === state.activeScene) || null;
+function setActiveScene(st, id) {
+  st.activeScene = id;
+  activeSceneDirty = false; // re-checked within a few frames
+}
+// One-time migration from the earlier per-browser setting.
+try {
+  const old = localStorage.getItem('projection-mapper/active-scene');
+  if (old && !state.activeScene && state.scenes.some((sc) => sc.id === old)) state.activeScene = old;
+  localStorage.removeItem('projection-mapper/active-scene');
+} catch { /* ignore */ }
+let mode = 'select'; // 'select' | 'draw'
+let drawPts = [];
+let mouseNorm = null;
+const undoStack = [];
+const redoStack = [];
+const mic = new AudioInput();
+const media = new MediaManager();
+let cameras = [];
+
+const snapshot = () => JSON.stringify(state);
+
+function pushUndo(before) {
+  undoStack.push(before);
+  if (undoStack.length > 200) undoStack.shift();
+  redoStack.length = 0;
+}
+
+let saveTimer;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => saveProject(state), 250);
+}
+
+const broadcastState = () => channel.send('state', { state });
+const broadcastView = () => channel.send('view', { view });
+
+/** Mutate state through here so undo, saving and output sync all happen. */
+function change(fn, { history = true, rebuild = true } = {}) {
+  const before = history ? snapshot() : null;
+  fn(state);
+  if (history) pushUndo(before);
+  persist();
+  broadcastState();
+  if (rebuild) renderPanels();
+}
+
+function replaceState(next, { history = true } = {}) {
+  if (history) pushUndo(snapshot());
+  state = next;
+  if (!state.shapes.some((s) => s.id === view.selectedId)) { view.selectedId = null; view.selectedVertex = -1; }
+  if (!state.groups.some((g) => g.id === selectedGroupId)) selectedGroupId = state.groups[0].id;
+  persist();
+  broadcastState();
+  broadcastView();
+  renderPanels();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  const prev = undoStack.pop();
+  replaceState(normalizeProject(JSON.parse(prev)), { history: false });
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  replaceState(normalizeProject(JSON.parse(redoStack.pop())), { history: false });
+}
+
+const selShape = () => state.shapes.find((s) => s.id === view.selectedId) || null;
+const selGroup = () => state.groups.find((g) => g.id === selectedGroupId) || state.groups[0];
+
+function select(id, vertex = -1) {
+  view.selectedId = id;
+  view.selectedVertex = vertex;
+  const s = selShape();
+  if (s) selectedGroupId = s.group;
+  groupFocused = false;
+  broadcastView();
+  renderPanels();
+}
+
+/** Visible shapes in layer order: front (top of the list) first. */
+function frontToBack() {
+  const out = [];
+  for (const g of state.groups) {
+    if (g.hidden) continue;
+    for (const s of state.shapes) if (s.group === g.id && !s.hidden) out.push(s);
+  }
+  return out;
+}
+
+function setView(patch) {
+  Object.assign(view, patch);
+  broadcastView();
+  syncControls();
+}
+
+// ---------------------------------------------------------------- stage
+const stage = $('#stage');
+const stageInner = $('#stage-inner');
+const overlay = $('#overlay');
+const ctx = overlay.getContext('2d');
+let renderer = null;
+try {
+  renderer = new Renderer($('#preview'), { alpha: true });
+} catch (err) {
+  $('#stage').prepend(el('div', { class: 'error' }, `Renderer failed: ${err.message}`));
+  console.error(err);
+}
+
+// ---- Stage view: the canvases fill the whole stage; the output area is placed in
+// it by `fit` (output fitted with a margin) scaled by `zoom` and moved by `pan`.
+const ZOOM_MIN = 0.25, ZOOM_MAX = 32;
+const fit = { W: 1, H: 1, w: 1, h: 1 }; // stage size and fitted output size, CSS px
+let zoom = 1, panX = 0, panY = 0;
+/** Editor-only display preferences (canvas settings menu). */
+const canvasPrefs = { names: true, snap: true };
+try { Object.assign(canvasPrefs, JSON.parse(localStorage.getItem('projection-mapper/canvas-prefs')) || {}); } catch { /* defaults */ }
+
+function layoutStage() {
+  const r = stage.getBoundingClientRect();
+  const aw = Math.max(r.width - 48, 10), ah = Math.max(r.height - 48, 10);
+  const ar = outputSize.w / outputSize.h;
+  let w = aw, h = aw / ar;
+  if (h > ah) { h = ah; w = ah * ar; }
+  Object.assign(fit, { W: r.width, H: r.height, w, h });
+  const dpr = window.devicePixelRatio || 1;
+  overlay.width = Math.round(r.width * dpr);
+  overlay.height = Math.round(r.height * dpr);
+}
+new ResizeObserver(layoutStage).observe(stage);
+
+/** The output area on the stage, in CSS px relative to the stage's top-left. */
+function outRect() {
+  const w = fit.w * zoom, h = fit.h * zoom;
+  return { x: fit.W / 2 - w / 2 + panX, y: fit.H / 2 - h / 2 + panY, w, h };
+}
+
+function updateZoomLabel() {
+  $('#zoom-label').textContent = `${Math.round(zoom * 100)}%`;
+}
+
+/** Zoom so that the output point under stage position (sx, sy) stays put. */
+function zoomAt(newZoom, sx, sy) {
+  const o = outRect();
+  const u = (sx - o.x) / o.w, v = (sy - o.y) / o.h;
+  zoom = clamp(newZoom, ZOOM_MIN, ZOOM_MAX);
+  panX = sx - u * fit.w * zoom - fit.W / 2 + (fit.w * zoom) / 2;
+  panY = sy - v * fit.h * zoom - fit.H / 2 + (fit.h * zoom) / 2;
+  updateZoomLabel();
+}
+
+/** Zoom buttons / keys: on the selected corner, else the center of the selected shape,
+ *  else the stage center. A selected corner or shape is brought to the middle of the stage. */
+function zoomBy(factor) {
+  const s = selShape();
+  const v = !s ? null : view.selectedVertex >= 0 ? s.verts[view.selectedVertex] : centroid(s.verts);
+  const [sx, sy] = v ? toPx(v) : [fit.W / 2, fit.H / 2];
+  zoomAt(zoom * factor, sx, sy);
+  if (v) { // and bring that point to the middle of the stage
+    const [nx, ny] = toPx(v);
+    panX += fit.W / 2 - nx;
+    panY += fit.H / 2 - ny;
+  }
+}
+
+function zoomFit() {
+  zoom = 1;
+  panX = panY = 0;
+  updateZoomLabel();
+}
+
+const stageRect = () => overlay.getBoundingClientRect();
+function evtStage(e) {
+  const r = stageRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+function evtNorm(e) {
+  const [sx, sy] = evtStage(e), o = outRect();
+  return [(sx - o.x) / o.w, (sy - o.y) / o.h];
+}
+function toPx(p) {
+  const o = outRect();
+  return [o.x + p[0] * o.w, o.y + p[1] * o.h];
+}
+function pxDist(a, b) {
+  const [ax, ay] = toPx(a), [bx, by] = toPx(b);
+  return Math.hypot(ax - bx, ay - by);
+}
+
+function hitTest(p) {
+  const visible = frontToBack();
+  const order = visible.slice();
+  const sel = selShape();
+  if (sel) { const i = order.indexOf(sel); if (i >= 0) order.splice(i, 1); order.unshift(sel); }
+  for (const s of order) {
+    for (let i = 0; i < s.verts.length; i++) if (pxDist(p, s.verts[i]) < 9) return { shape: s, vertex: i };
+  }
+  for (const s of visible) if (pointInPolygon(p, s.verts)) return { shape: s, vertex: -1 };
+  return null;
+}
+
+let drag = null;
+
+// ---- Panning: Space + drag, middle-mouse drag, or two-finger scroll; zoom: pinch / ⌘ + scroll
+let spaceDown = false;
+let panDrag = null; // { x, y } last pointer position in stage px
+
+overlay.addEventListener('pointerdown', (e) => {
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    e.preventDefault();
+    panDrag = { x: e.clientX, y: e.clientY };
+    overlay.setPointerCapture(e.pointerId);
+    overlay.style.cursor = 'grabbing';
+  }
+}, true);
+overlay.addEventListener('pointermove', (e) => {
+  if (!panDrag) return;
+  panX += e.clientX - panDrag.x;
+  panY += e.clientY - panDrag.y;
+  panDrag = { x: e.clientX, y: e.clientY };
+  e.stopImmediatePropagation();
+}, true);
+overlay.addEventListener('pointerup', (e) => {
+  if (!panDrag) return;
+  panDrag = null;
+  overlay.style.cursor = spaceDown ? 'grab' : '';
+  e.stopImmediatePropagation();
+}, true);
+
+stage.addEventListener('wheel', (e) => {
+  if (e.target.closest('.keys-help')) return;
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) {
+    // Trackpad pinch arrives as ctrl + wheel with small deltas; a mouse wheel with ⌘ has large ones.
+    const d = clamp(e.deltaY, -60, 60);
+    const [sx, sy] = evtStage(e);
+    zoomAt(zoom * Math.exp(-d * 0.01), sx, sy);
+  } else {
+    panX -= e.deltaX;
+    panY -= e.deltaY;
+  }
+}, { passive: false });
+
+overlay.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || panDrag) return;
+  const p = evtNorm(e);
+  if (mode === 'draw') {
+    if (drawPts.length >= 3 && pxDist(p, drawPts[0]) < 12) finishPolygon();
+    else if (drawPts.length < MAX_VERTS) drawPts.push(p);
+    return;
+  }
+  const hit = hitTest(p);
+  if (!hit) { select(null); return; }
+  if (e.altKey && hit.vertex >= 0) {
+    if (hit.shape.verts.length > 3) change(() => hit.shape.verts.splice(hit.vertex, 1));
+    select(hit.shape.id, -1);
+    return;
+  }
+  select(hit.shape.id, hit.vertex);
+  drag = {
+    kind: hit.vertex >= 0 ? 'vertex' : 'shape', shapeId: hit.shape.id, vi: hit.vertex, last: p, before: snapshot(), moved: false,
+    raw: structuredClone(hit.shape.verts), // unsnapped positions; snapping is applied on top
+  };
+  overlay.setPointerCapture(e.pointerId);
+});
+
+overlay.addEventListener('pointermove', (e) => {
+  const p = evtNorm(e);
+  mouseNorm = p;
+  if (!drag) { updateCursor(p); return; }
+  const s = state.shapes.find((x) => x.id === drag.shapeId);
+  if (!s) return;
+  const k = e.shiftKey ? 0.2 : 1; // Shift = fine adjustment
+  const dx = (p[0] - drag.last[0]) * k, dy = (p[1] - drag.last[1]) * k;
+  drag.last = p;
+  const move = (v) => { v[0] = clamp(v[0] + dx, -0.5, 1.5); v[1] = clamp(v[1] + dy, -0.5, 1.5); };
+  const moving = drag.kind === 'vertex' ? [drag.vi] : drag.raw.map((_, i) => i);
+  moving.forEach((i) => move(drag.raw[i]));
+  // Snap (⌘ held = no snapping): the moving corner(s) to corners/edges of other shapes.
+  const snap = canvasPrefs.snap && !e.metaKey && !e.ctrlKey ? findSnap(s, moving.map((i) => drag.raw[i])) : null;
+  const off = snap ? snap.offset : [0, 0];
+  moving.forEach((i) => { s.verts[i] = [drag.raw[i][0] + off[0], drag.raw[i][1] + off[1]]; });
+  snapMark = snap ? snap.point : null;
+  drag.moved = true;
+  broadcastState();
+});
+
+overlay.addEventListener('pointerup', () => {
+  if (drag?.moved) { pushUndo(drag.before); persist(); }
+  drag = null;
+  snapMark = null;
+});
+
+// ---- Snapping: within SNAP_PX screen pixels, corners snap to corners of other
+// visible shapes, otherwise to their edges. Works for any zoom level.
+const SNAP_PX = 8;
+let snapMark = null; // snapped-to point, drawn on the overlay while dragging
+
+/** Best snap for a set of moving points → { offset, point } or null. */
+function findSnap(shape, points) {
+  const others = frontToBack().filter((o) => o !== shape);
+  let best = null;
+  const consider = (p, q, d, corner) => {
+    // Corners win over edges when both are in range.
+    const score = d - (corner ? SNAP_PX : 0);
+    if (d <= SNAP_PX && (!best || score < best.score)) best = { score, offset: [q[0] - p[0], q[1] - p[1]], point: q };
+  };
+  for (const p of points) {
+    for (const o of others) {
+      o.verts.forEach((v, i) => {
+        consider(p, v, pxDist(p, v), true);
+        const edge = closestOnSegment(p, v, o.verts[(i + 1) % o.verts.length]);
+        consider(p, edge.point, pxDist(p, edge.point), false);
+      });
+    }
+  }
+  return best;
+}
+
+overlay.addEventListener('pointerleave', () => { mouseNorm = null; });
+
+overlay.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (mode === 'draw') return;
+  const hit = hitTest(evtNorm(e));
+  if (!hit) { closeMenu(); return; }
+  select(hit.shape.id);
+  openMenu(e.clientX, e.clientY, hit.shape.id);
+});
+
+overlay.addEventListener('dblclick', (e) => {
+  if (mode === 'draw') { finishPolygon(); return; }
+  const s = selShape();
+  if (!s || s.verts.length >= MAX_VERTS) return;
+  const p = evtNorm(e);
+  // Double-click on an edge of the selected shape inserts a vertex there.
+  let best = null;
+  s.verts.forEach((a, i) => {
+    const b = s.verts[(i + 1) % s.verts.length];
+    const c = closestOnSegment(toPx(p), toPx(a), toPx(b));
+    if (!best || c.dist < best.dist) best = { ...c, i };
+  });
+  if (best && best.dist < 8) {
+    const a = s.verts[best.i], b = s.verts[(best.i + 1) % s.verts.length];
+    const np = [a[0] + (b[0] - a[0]) * best.t, a[1] + (b[1] - a[1]) * best.t];
+    change(() => s.verts.splice(best.i + 1, 0, np));
+    select(s.id, best.i + 1);
+  }
+});
+
+function updateCursor(p) {
+  if (spaceDown) { overlay.style.cursor = 'grab'; return; }
+  if (mode === 'draw') { overlay.style.cursor = 'crosshair'; return; }
+  const hit = hitTest(p);
+  overlay.style.cursor = !hit ? 'default' : hit.vertex >= 0 ? 'pointer' : 'move';
+}
+
+function setMode(m) {
+  mode = m;
+  drawPts = [];
+  const badge = $('#mode-badge');
+  badge.hidden = m !== 'draw';
+  badge.textContent = 'Click to add points · click first point / double-click / Enter to close · Esc to cancel';
+  $('#draw-poly').classList.toggle('active', m === 'draw');
+}
+
+function finishPolygon() {
+  const pts = drawPts.filter((p, i) => i === 0 || pxDist(p, drawPts[i - 1]) > 4);
+  setMode('select');
+  if (pts.length >= 3) addShape(pts);
+}
+
+// ---------------------------------------------------------------- shapes
+function nextShapeName() {
+  const nums = state.shapes.map((s) => +(/^Shape (\d+)$/.exec(s.name)?.[1] || 0));
+  return `Shape ${Math.max(0, ...nums) + 1}`;
+}
+
+function addShape(verts, name = nextShapeName()) {
+  const shape = makeShape(verts, selGroup().id, name);
+  change((st) => {
+    // New shapes go to the top (front) of their group.
+    const first = st.shapes.findIndex((x) => x.group === shape.group);
+    st.shapes.splice(first >= 0 ? first : st.shapes.length, 0, shape);
+  });
+  select(shape.id);
+}
+
+const aspect = () => outputSize.w / outputSize.h;
+
+function addQuad() { addShape(quadAt(0.5, 0.5, 0.3 / aspect() * 1.4, 0.4)); }
+function addTriangle() {
+  const h = 0.4, w = (h / aspect()) * 1.15;
+  addShape([[0.5, 0.5 - h / 2], [0.5 + w / 2, 0.5 + h / 2], [0.5 - w / 2, 0.5 + h / 2]]);
+}
+function addCircle() {
+  const r = 0.2, n = 24;
+  addShape(Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+    return [0.5 + (Math.cos(a) * r) / aspect(), 0.5 + Math.sin(a) * r];
+  }));
+}
+
+const COPY_OFFSET = [0.03, 0.03]; // copies are nudged slightly so both stay visible
+const shifted = (verts, [dx, dy]) => verts.map(([x, y]) => [x + dx, y + dy]);
+
+/** Copies get the same per-scene visibility as their originals. */
+function copySceneShapeLooks(st, pairs) {
+  st.scenes.forEach((sc) => {
+    if (!sc.shapes) return;
+    for (const [from, to] of pairs) if (sc.shapes[from]) sc.shapes[to] = structuredClone(sc.shapes[from]);
+  });
+}
+
+function duplicateShape() {
+  const s = selShape();
+  if (!s) return;
+  const copy = { ...makeShape(shifted(s.verts, COPY_OFFSET), s.group, `${s.name} copy`), hidden: !!s.hidden };
+  change((st) => {
+    st.shapes.splice(st.shapes.indexOf(s), 0, copy); // just above the original in the list
+    copySceneShapeLooks(st, [[s.id, copy.id]]);
+  });
+  select(copy.id);
+}
+
+function duplicateGroup(g) {
+  const shapes = state.shapes.filter((s) => s.group === g.id);
+  const copy = { ...structuredClone(g), id: newId('g'), name: `${g.name} copy` };
+  const copies = shapes.map((s) => ({ ...makeShape(shifted(s.verts, COPY_OFFSET), copy.id, s.name), hidden: !!s.hidden }));
+  change((st) => {
+    st.groups.splice(st.groups.indexOf(g), 0, copy); // just above the original in the list
+    st.shapes.push(...copies);
+    // Scenes that set the original group's look set the copy's look too.
+    st.scenes.forEach((sc) => { if (sc.groups?.[g.id]) sc.groups[copy.id] = structuredClone(sc.groups[g.id]); });
+    copySceneShapeLooks(st, shapes.map((sh, i) => [sh.id, copies[i].id]));
+  });
+  setCollapsed(copy.id, collapsed.has(g.id));
+  selectGroup(copy.id);
+}
+
+/** Duplicate button / ⌘D: the selected shape, or the group if the group itself is selected. */
+function duplicateSelection() {
+  if (selShape()) duplicateShape();
+  else if (groupFocused) duplicateGroup(selGroup());
+}
+
+function deleteShape() {
+  const s = selShape();
+  if (!s) return;
+  change((st) => { st.shapes = st.shapes.filter((x) => x.id !== s.id); });
+  select(null);
+}
+
+function nudge(dx, dy) {
+  const s = selShape();
+  if (!s) return;
+  const sx = 1 / outputSize.w, sy = 1 / outputSize.h;
+  change(() => {
+    const vs = view.selectedVertex >= 0 ? [s.verts[view.selectedVertex]] : s.verts;
+    vs.forEach((v) => { v[0] += dx * sx; v[1] += dy * sy; });
+  }, { rebuild: false });
+}
+
+/** Move a shape into a group, either before/after a target shape or at the end of the group. */
+function moveShape(id, groupId, targetId = null, after = false) {
+  if (id === targetId) return;
+  change((st) => {
+    const i = st.shapes.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const [s] = st.shapes.splice(i, 1);
+    s.group = groupId;
+    let j;
+    if (targetId) {
+      j = st.shapes.findIndex((x) => x.id === targetId) + (after ? 1 : 0);
+    } else {
+      // Dropped on the group itself: becomes the top (front-most) shape of that group.
+      const first = st.shapes.findIndex((x) => x.group === groupId);
+      j = first >= 0 ? first : st.shapes.length;
+    }
+    st.shapes.splice(j, 0, s);
+  });
+  selectedGroupId = groupId;
+  setCollapsed(groupId, false);
+  renderPanels();
+}
+
+function moveGroup(id, targetId, after) {
+  if (id === targetId) return;
+  change((st) => {
+    const i = st.groups.findIndex((g) => g.id === id);
+    if (i < 0) return;
+    const [g] = st.groups.splice(i, 1);
+    const j = st.groups.findIndex((x) => x.id === targetId) + (after ? 1 : 0);
+    st.groups.splice(j, 0, g);
+  });
+}
+
+function selectGroup(gid) {
+  selectedGroupId = gid;
+  groupFocused = true;
+  view.selectedId = null;
+  view.selectedVertex = -1;
+  broadcastView();
+  renderPanels();
+}
+
+function deleteGroup(g) {
+  if (!g || state.groups.length < 2) return;
+  const n = state.shapes.filter((s) => s.group === g.id).length;
+  if (n && !confirm(`Delete group "${g.name}" and its ${n} shape${n === 1 ? '' : 's'}? (You can undo this.)`)) return;
+  change((st) => {
+    st.groups = st.groups.filter((x) => x.id !== g.id);
+    st.shapes = st.shapes.filter((s) => s.group !== g.id);
+  }, { rebuild: false });
+  selectedGroupId = state.groups[0].id;
+  groupFocused = false;
+  if (!selShape()) { view.selectedId = null; view.selectedVertex = -1; broadcastView(); }
+  renderPanels();
+}
+
+/** Delete button / key: the selected shape, or the group if the group itself is selected. */
+function renameSelection() {
+  const s = selShape();
+  if (s) rename('Shape name', s.name, (n) => { s.name = n; });
+  else if (groupFocused) { const g = selGroup(); rename('Group name', g.name, (n) => { g.name = n; }); }
+}
+
+/** Is the selected shape (or focused group) already at the front / back of its list? */
+function selectionAt(end) {
+  const s = selShape();
+  const list = s ? state.shapes.filter((x) => x.group === s.group) : groupFocused ? state.groups : null;
+  const item = s || (groupFocused ? selGroup() : null);
+  if (!list || !item) return true;
+  return end === 'front' ? list[0] === item : list[list.length - 1] === item;
+}
+
+/** Bring to front / send to back. Shapes move within their group (the group's order decides the rest). */
+function reorderSelection(end) {
+  if (selectionAt(end)) return;
+  const s = selShape();
+  if (s) {
+    change((st) => {
+      st.shapes.splice(st.shapes.indexOf(s), 1);
+      const same = st.shapes.map((x) => x.group === s.group);
+      const at = end === 'front' ? same.indexOf(true) : same.lastIndexOf(true) + 1;
+      st.shapes.splice(at, 0, s);
+    });
+  } else if (groupFocused) {
+    const g = selGroup();
+    change((st) => {
+      st.groups.splice(st.groups.indexOf(g), 1);
+      if (end === 'front') st.groups.unshift(g); else st.groups.push(g);
+    });
+  }
+}
+
+function deleteSelection() {
+  if (selShape()) deleteShape();
+  else if (groupFocused) deleteGroup(selGroup());
+}
+
+function toggleHidden(obj) {
+  change(() => { obj.hidden = !obj.hidden; });
+}
+
+// ---------------------------------------------------------------- tempo
+let taps = [];
+function setBpm(bpm) {
+  bpm = clamp(Math.round(bpm * 10) / 10, 20, 300);
+  if (!Number.isFinite(bpm)) return;
+  change((s) => { s.tempo = retime(s.tempo, bpm); }, { history: false, rebuild: false });
+  $('#bpm').value = bpm;
+}
+
+/** Tap tempo. The first tap of a series is the downbeat (beat 1); later taps set the
+ *  tempo (average of the last 8) and keep the beat phase on the latest tap. */
+let tapCount = 0; // taps in the current series
+function tap() {
+  const t = now();
+  if (taps.length && t - taps[taps.length - 1] > 2000) { taps = []; tapCount = 0; }
+  taps.push(t);
+  tapCount++;
+  if (taps.length > 8) taps.shift();
+  const bpm = clamp(taps.length >= 2
+    ? Math.round((60000 / ((taps[taps.length - 1] - taps[0]) / (taps.length - 1))) * 10) / 10
+    : state.tempo.bpm, 20, 300);
+  // This tap is beat (tapCount - 1) counted from the first tap of the series.
+  const origin = t - (tapCount - 1) * (60000 / bpm);
+  change((s) => { s.tempo = { bpm, origin }; }, { history: false, rebuild: false });
+  $('#bpm').value = state.tempo.bpm;
+  flash($('#tap'));
+}
+
+function resync() {
+  change((s) => { s.tempo = { ...s.tempo, origin: now() }; }, { history: false, rebuild: false });
+  flash($('#resync'));
+}
+
+function flash(node) {
+  node.classList.add('flash');
+  setTimeout(() => node.classList.remove('flash'), 120);
+}
+
+// ---------------------------------------------------------------- scenes
+function saveScene() {
+  const scene = {
+    id: newId('sc'),
+    name: `Scene ${state.scenes.length + 1}`,
+    ...sceneSnapshot(state),
+  };
+  change((s) => { s.scenes.push(scene); setActiveScene(s, scene.id); });
+}
+
+// ---- Toast: small self-dismissing message at the bottom of the window
+let toastTimer;
+function showToast(text, action) {
+  document.querySelector('.toast')?.remove();
+  clearTimeout(toastTimer);
+  const node = el('div', { class: 'toast', role: 'status' }, el('span', {}, text));
+  if (action) {
+    node.append(el('button', { class: 'toast-action', onclick: () => { node.remove(); action.run(); } }, action.label));
+  }
+  document.body.append(node);
+  requestAnimationFrame(() => node.classList.add('show'));
+  const hide = () => { node.classList.remove('show'); setTimeout(() => node.remove(), 300); };
+  toastTimer = setTimeout(hide, 5000);
+  node.addEventListener('pointerenter', () => clearTimeout(toastTimer));      // keep it while hovered
+  node.addEventListener('pointerleave', () => { toastTimer = setTimeout(hide, 2000); });
+}
+
+function recallScene(i) {
+  const sc = state.scenes[i];
+  if (!sc) return;
+  // Unsaved changes to the active scene are discarded by the recall (undo brings them back).
+  const prev = activeScene();
+  const discarded = prev && sceneIsDirty(prev) ? prev : null;
+  // Crossfade from the current look (renderer + output window read `fade`).
+  const from = sceneSnapshot(state);
+  const dur = (state.sceneFade ?? 1) * 1000;
+  change((s) => {
+    if (dur > 0) s.fade = { from, start: now(), dur };
+    else delete s.fade;
+    s.groups.forEach((g) => { if (sc.groups[g.id]) Object.assign(g, structuredClone(sc.groups[g.id])); });
+    s.shapes.forEach((sh) => { if (sc.shapes?.[sh.id]) Object.assign(sh, structuredClone(sc.shapes[sh.id])); });
+    setActiveScene(s, sc.id);
+  });
+  if (discarded) {
+    const what = discarded === sc ? `Changes to “${sc.name}” reverted` : `Unsaved changes to “${discarded.name}” discarded`;
+    showToast(what, { label: 'Undo ⌘Z', run: undo });
+  }
+}
+
+// ---------------------------------------------------------------- panels
+function renderPanels() {
+  renderLayers();
+  renderGroupEditor();
+  renderScenes();
+  syncControls();
+}
+
+/** Sliders: the part left of the thumb is drawn from --fill (set from the value). */
+function syncRange(input) {
+  const min = +input.min || 0, max = +input.max || 100;
+  input.style.setProperty('--fill', `${((+input.value - min) / (max - min || 1)) * 100}%`);
+}
+document.addEventListener('input', (e) => { if (e.target.matches?.('input[type="range"]')) syncRange(e.target); });
+const syncAllRanges = () => document.querySelectorAll('input[type="range"]').forEach(syncRange);
+
+function syncControls() {
+  $('#calib').checked = view.calib;
+  $('#scene-fade').value = String(state.sceneFade ?? 1);
+  $('#test-pattern').checked = view.testPattern;
+  $('#blackout').checked = view.blackout;
+  $('#master').value = state.master;
+  syncAllRanges();
+  if (document.activeElement !== $('#bpm')) $('#bpm').value = state.tempo.bpm;
+  $('#stage').classList.toggle('blackout', view.blackout);
+  $('#undo').disabled = !undoStack.length;
+  $('#redo').disabled = !redoStack.length;
+}
+
+// ---- Layers tree: group headers with their shapes underneath.
+const COLLAPSE_KEY = 'projection-mapper/collapsed';
+let collapsed;
+try { collapsed = new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY) || '[]')); } catch { collapsed = new Set(); }
+
+function setCollapsed(gid, value) {
+  if (value) collapsed.add(gid); else collapsed.delete(gid);
+  try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...collapsed])); } catch { /* ignore */ }
+}
+
+let draggingShapeId = null;
+let draggingGroupId = null;
+
+function clearDropMarks() {
+  document.querySelectorAll('.drop-before, .drop-after, .drop-into')
+    .forEach((n) => n.classList.remove('drop-before', 'drop-after', 'drop-into'));
+}
+
+function rename(label, current, apply) {
+  const name = prompt(label, current);
+  if (name && name.trim()) change(() => apply(name.trim()));
+}
+
+const halfAfter = (node, e) => {
+  const r = node.getBoundingClientRect();
+  return e.clientY > r.top + r.height / 2;
+};
+
+/**
+ * Make a row accept drops. `handlers.shape(e)` / `handlers.group(e)` return
+ * { cls, apply(draggedId) } (or null to refuse) for a dragged shape / group.
+ */
+function dropTarget(node, handlers) {
+  const resolve = (e) => {
+    if (draggingShapeId && handlers.shape) return handlers.shape(e);
+    if (draggingGroupId && handlers.group) return handlers.group(e);
+    return null;
+  };
+  node.addEventListener('dragover', (e) => {
+    const t = resolve(e);
+    if (!t) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    clearDropMarks();
+    node.classList.add(t.cls);
+  });
+  node.addEventListener('dragleave', () => node.classList.remove('drop-before', 'drop-after', 'drop-into'));
+  node.addEventListener('drop', (e) => {
+    const t = resolve(e);
+    if (!t) return;
+    e.preventDefault();
+    const id = draggingShapeId || draggingGroupId;
+    draggingShapeId = draggingGroupId = null;
+    clearDropMarks();
+    t.apply(id);
+  });
+  return node;
+}
+
+const EYE = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 8s2.3-4 6-4 6 4 6 4-2.3 4-6 4-6-4-6-4z" opacity=".5"/><path d="M2.5 13.5l11-11"/></svg>';
+
+// ---- Options menu ("…" on each layer row, or right-click a row or a shape on the stage)
+let menuEl = null;
+let menuForId = null;
+
+function closeMenu() {
+  menuEl?.remove();
+  menuEl = null;
+  menuForId = null;
+  document.querySelectorAll('.more.open, #canvas-menu.open').forEach((b) => b.classList.remove('open'));
+}
+
+function selectionMenuItems() {
+  const isGroup = !selShape();
+  return [
+    { label: 'Duplicate', kbd: '⌘D', action: duplicateSelection },
+    { label: 'Rename', kbd: '↩', action: renameSelection },
+    'sep',
+    { label: 'Bring to Front', kbd: '⌥⌘]', action: () => reorderSelection('front'), disabled: selectionAt('front') },
+    { label: 'Send to Back', kbd: '⌥⌘[', action: () => reorderSelection('back'), disabled: selectionAt('back') },
+    'sep',
+    { label: 'Delete', kbd: '⌫', danger: true, action: deleteSelection, disabled: isGroup && state.groups.length < 2 },
+  ];
+}
+
+function openMenu(x, y, forId, items = selectionMenuItems()) {
+  closeMenu();
+  menuForId = forId;
+  menuEl = el('div', { class: 'menu', role: 'menu' }, items.map((it) => (it === 'sep'
+    ? el('div', { class: 'menu-sep' })
+    : el('button', {
+      class: `menu-item${it.danger ? ' danger' : ''}`,
+      role: 'menuitem',
+      disabled: !!it.disabled,
+      onclick: () => { closeMenu(); it.action(); },
+    },
+    // Menus with toggles get a checkmark column.
+    items.some((i) => typeof i === 'object' && 'checked' in i) ? el('span', { class: 'check' }, it.checked ? '✓' : '') : null,
+    el('span', {}, it.label), el('kbd', {}, it.kbd || '')))));
+  document.body.append(menuEl);
+  const r = menuEl.getBoundingClientRect();
+  menuEl.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 4))}px`;
+  menuEl.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 4))}px`;
+  document.querySelector(`[data-shape-id="${forId}"] .more, [data-group-id="${forId}"] .more, [data-scene-id="${forId}"] .more`)?.classList.add('open');
+}
+
+// Close on any click outside the menu (the "…" buttons toggle it themselves).
+document.addEventListener('pointerdown', (e) => {
+  if (menuEl && !menuEl.contains(e.target) && !e.target.closest('.more, #canvas-menu')) closeMenu();
+}, true);
+window.addEventListener('blur', closeMenu);
+
+/** "…" button for a row. `selectIt` runs first (selects the row's shape or group);
+ *  `items` builds the menu (default: the selection menu). */
+function moreButton(id, selectIt, items = selectionMenuItems) {
+  return el('button', {
+    class: 'more',
+    title: 'Options',
+    draggable: false,
+    innerHTML: '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><circle cx="3.5" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/></svg>',
+    onclick: (e) => {
+      e.stopPropagation();
+      if (menuForId === id) { closeMenu(); return; }
+      const r = e.currentTarget.getBoundingClientRect(); // read before the re-render below replaces the row
+      selectIt();
+      openMenu(r.left, r.bottom + 4, id, items());
+    },
+    ondblclick: (e) => e.stopPropagation(),
+  });
+}
+
+function rowContextMenu(id, selectIt, items = selectionMenuItems) {
+  return (e) => {
+    e.preventDefault();
+    selectIt();
+    openMenu(e.clientX, e.clientY, id, items());
+  };
+}
+
+function eyeButton(obj, what) {
+  const b = el('button', {
+    class: `eye${obj.hidden ? ' off' : ''}`,
+    title: obj.hidden ? `Show ${what}` : `Hide ${what}`,
+    draggable: false,
+    onclick: (e) => { e.stopPropagation(); toggleHidden(obj); },
+    ondblclick: (e) => e.stopPropagation(),
+  });
+  b.innerHTML = obj.hidden ? EYE_OFF : EYE;
+  return b;
+}
+
+const FOLDER = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 3.5h4.2l1.5 1.6h7.3v7.4h-13z"/></svg>';
+const FOLDER_OPEN = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 12.5v-9h4.2l1.5 1.6h5.8v2"/><path d="M1.5 12.5l2-5.4h11l-2 5.4z"/></svg>';
+
+function folderIcon(open) {
+  const span = el('span', { class: 'folder-icon' });
+  span.innerHTML = open ? FOLDER_OPEN : FOLDER;
+  return span;
+}
+
+function shapeRow(s, g) {
+  const row = el('div', {
+    class: `tree-row shape-row${s.id === view.selectedId ? ' selected' : ''}${s.hidden || g.hidden ? ' is-hidden' : ''}`,
+    draggable: true,
+    'data-shape-id': s.id,
+    onclick: () => { if (view.selectedId !== s.id) select(s.id); },
+    oncontextmenu: rowContextMenu(s.id, () => select(s.id)),
+    ondragstart: (e) => {
+      e.stopPropagation();
+      draggingShapeId = s.id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', s.id);
+    },
+    ondragend: () => { draggingShapeId = null; clearDropMarks(); },
+    title: 'Click to select · double-click to rename · drag to move',
+  },
+  el('span', { class: 'shape-icon' }, s.verts.length === 4 ? '▱' : s.verts.length === 3 ? '△' : s.verts.length > 12 ? '◯' : '⬠'),
+  el('span', { class: 'name' }, s.name),
+  moreButton(s.id, () => select(s.id)),
+  eyeButton(s, 'shape'),
+  );
+  return dropTarget(row, {
+    shape: (e) => {
+      if (draggingShapeId === s.id) return null;
+      const after = halfAfter(row, e);
+      return { cls: after ? 'drop-after' : 'drop-before', apply: (id) => moveShape(id, s.group, s.id, after) };
+    },
+  });
+}
+
+function renderLayers() {
+  const tree = $('#layer-tree');
+  const sel = selShape();
+  const nodes = [];
+  for (const g of state.groups) {
+    const shapes = state.shapes.filter((s) => s.group === g.id);
+    const isOpen = !collapsed.has(g.id);
+    const header = el('div', {
+      class: `tree-row group-row${groupFocused && g.id === selectedGroupId && !sel ? ' selected' : ''}${sel?.group === g.id ? ' contains-selection' : ''}${g.hidden ? ' is-hidden' : ''}`,
+      'data-group-id': g.id,
+      draggable: true,
+      onclick: () => { if (!groupFocused || selectedGroupId !== g.id || view.selectedId) selectGroup(g.id); },
+      oncontextmenu: rowContextMenu(g.id, () => selectGroup(g.id)),
+      ondragstart: (e) => {
+        draggingGroupId = g.id;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', g.id);
+      },
+      ondragend: () => { draggingGroupId = null; clearDropMarks(); },
+      title: 'Click to edit group · double-click to rename · drag to reorder',
+    },
+    el('button', {
+      class: `twisty${isOpen ? ' open' : ''}`,
+      title: isOpen ? 'Collapse' : 'Expand',
+      draggable: false,
+      onclick: (e) => { e.stopPropagation(); setCollapsed(g.id, isOpen); renderLayers(); },
+      ondblclick: (e) => e.stopPropagation(),
+      innerHTML: '<svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5 8 5 3 8.5z" fill="currentColor"/></svg>',
+    }),
+    folderIcon(isOpen),
+    el('span', { class: 'name' }, g.name),
+    moreButton(g.id, () => selectGroup(g.id)),
+    eyeButton(g, 'group'),
+    );
+    nodes.push(dropTarget(header, {
+      shape: () => ({ cls: 'drop-into', apply: (id) => moveShape(id, g.id) }),
+      group: (e) => {
+        if (draggingGroupId === g.id) return null;
+        const after = halfAfter(header, e);
+        return { cls: after ? 'drop-after' : 'drop-before', apply: (id) => moveGroup(id, g.id, after) };
+      },
+    }));
+
+    if (isOpen) {
+      if (shapes.length) nodes.push(...shapes.map((s) => shapeRow(s, g)));
+      else {
+        const empty = el('div', { class: 'tree-row shape-row empty muted small' }, 'Empty — drag shapes here');
+        nodes.push(dropTarget(empty, { shape: () => ({ cls: 'drop-into', apply: (id) => moveShape(id, g.id) }) }));
+      }
+    }
+  }
+  tree.replaceChildren(...nodes);
+  const g = selGroup();
+  const showProps = !!sel || groupFocused;
+  $('#group-title').replaceChildren(...(showProps
+    ? ['Properties for ', el('span', { class: 'title-name' }, g.name)]
+    : ['Properties']));
+}
+
+// Rename via one delegated handler (rows are rebuilt on click, so per-row dblclick is unreliable).
+$('#layer-tree').addEventListener('dblclick', (e) => {
+  if (e.target.closest('.twisty, .eye, .more')) return;
+  const shapeRowEl = e.target.closest('[data-shape-id]');
+  const groupRowEl = e.target.closest('[data-group-id]');
+  if (shapeRowEl) {
+    const s = state.shapes.find((x) => x.id === shapeRowEl.dataset.shapeId);
+    if (s) rename('Shape name', s.name, (n) => { s.name = n; });
+  } else if (groupRowEl) {
+    const g = state.groups.find((x) => x.id === groupRowEl.dataset.groupId);
+    if (g) rename('Group name', g.name, (n) => { g.name = n; });
+  }
+});
+
+/** Bind an input that edits the selected group live; one undo step per gesture. */
+function liveField(input, apply) {
+  let before = null;
+  input.addEventListener('input', () => {
+    if (!before) before = snapshot();
+    apply(input);
+    persist();
+    broadcastState();
+  });
+  input.addEventListener('change', () => {
+    if (before) { pushUndo(before); before = null; }
+    renderLayers();
+    syncControls();
+  });
+  return input;
+}
+
+function field(label, control, extra) {
+  return el('label', { class: 'field' }, el('span', {}, label), control, extra);
+}
+
+async function refreshCameras() {
+  try { cameras = await listCameras(); } catch { cameras = []; }
+}
+
+const FITS = [['cover', 'Fill (crop)'], ['contain', 'Fit (letterbox)'], ['stretch', 'Stretch']];
+const SPANS = [['shape', 'Each shape (perspective)'], ['group', 'Across group']];
+const VIDEO_FX = [['none', 'None'], ['pulse', 'Pulse'], ['strobe', 'Strobe']];
+
+let videoTargetGroupId = null;
+$('#video-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  const g = state.groups.find((x) => x.id === videoTargetGroupId);
+  if (!file || !g) return;
+  const id = newId('m');
+  try {
+    await putFile(id, file); // stored before the state change, so the output window can load it
+  } catch (err) {
+    alert(`Could not store the video: ${err.message}`);
+    return;
+  }
+  change(() => { g.media = { type: 'file', id, name: file.name }; });
+});
+
+function sourceSelect(g) {
+  const m = g.media;
+  const opts = [el('option', { value: 'none', selected: !m }, '— None —')];
+  if (m?.type === 'file') opts.push(el('option', { value: 'current', selected: true }, `📁 ${m.name}`));
+  const camIds = new Set();
+  cameras.forEach((c, i) => {
+    camIds.add(c.deviceId);
+    opts.push(el('option', { value: `cam:${c.deviceId}`, selected: m?.type === 'camera' && m.deviceId === c.deviceId },
+      `🎥 ${c.label || `Camera ${i + 1}`}`));
+  });
+  if (m?.type === 'camera' && !camIds.has(m.deviceId)) {
+    opts.push(el('option', { value: 'current', selected: true }, `🎥 ${m.label || 'Camera'} (not found)`));
+  }
+  opts.push(el('option', { value: 'pick-file' }, 'Choose video file…'));
+  if (!cameras.length || cameras.some((c) => !c.label)) opts.push(el('option', { value: 'allow-cam' }, 'Show cameras (allow access)…'));
+
+  const sel = el('select', {}, opts);
+  sel.addEventListener('change', async () => {
+    const v = sel.value;
+    if (v === 'none') change(() => { g.media = null; });
+    else if (v === 'pick-file') {
+      videoTargetGroupId = g.id;
+      $('#video-file').click();
+      renderGroupEditor(); // reset the select; the file input handler applies the choice
+    } else if (v === 'allow-cam') {
+      try { await requestCameraAccess(); } catch (err) { alert(`Camera access failed: ${err.message}`); }
+      await refreshCameras();
+      renderGroupEditor();
+    } else if (v.startsWith('cam:')) {
+      const cam = cameras.find((c) => `cam:${c.deviceId}` === v);
+      change(() => { g.media = { type: 'camera', deviceId: cam.deviceId, label: cam.label }; });
+    }
+  });
+  return sel;
+}
+
+function updateMediaStatus() {
+  const node = document.getElementById('media-status');
+  const g = selGroup();
+  if (!node || !g || g.effect !== 'video') return;
+  const text = media.status(g.media);
+  if (node.textContent !== text) {
+    node.textContent = text;
+    node.classList.toggle('error', text.startsWith('Error'));
+  }
+}
+
+function renderGroupEditor() {
+  const g = selGroup();
+  const box = $('#group-editor');
+  if (!g || (!selShape() && !groupFocused)) {
+    box.replaceChildren(el('div', { class: 'muted small' }, 'Select a group or shape to edit its properties.'));
+    return;
+  }
+  const effect = EFFECTS.find((e) => e.id === g.effect);
+  const isVideo = g.effect === 'video';
+  // Settings the effect doesn't use stay in place (stable layout) but are dimmed and disabled.
+  const usedBy = (key, node) => {
+    if (effect?.uses && !effect.uses.includes(key)) {
+      node.classList.add('inactive');
+      node.title = `Not used by ${effect.name}`;
+      node.querySelectorAll('input, select').forEach((c) => { c.disabled = true; });
+    }
+    return node;
+  };
+  const rangeOut = (v, fmt = (x) => x) => el('output', {}, fmt(v));
+
+  const effectSel = el('select', {}, EFFECTS.map((e) => el('option', { value: e.id, selected: e.id === g.effect }, e.name)));
+  // Effect changes rebuild the panel (video shows different controls).
+  effectSel.addEventListener('change', () => change(() => { g.effect = effectSel.value; }));
+  const videoFxSel = el('select', {}, VIDEO_FX.map(([v, label]) => el('option', { value: v, selected: v === (g.videoFx || 'none') }, label)));
+  videoFxSel.addEventListener('change', () => change(() => { g.videoFx = videoFxSel.value; }));
+
+  const mkRange = (key, min, max, step, fmt) => {
+    const out = rangeOut(g[key], fmt);
+    const input = liveField(el('input', { type: 'range', min, max, step, value: g[key] }), (i) => { g[key] = +i.value; out.value = fmt(+i.value); });
+    return [input, out];
+  };
+  const mkSelect = (key, options) => liveField(
+    el('select', {}, options.map(([v, label]) => el('option', { value: v, selected: v === g[key] }, label))),
+    (i) => { g[key] = i.value; },
+  );
+  const pct = (v) => `${Math.round(v * 100)}%`;
+
+  const specific = isVideo
+    ? [
+      field('Source', sourceSelect(g)),
+      el('div', { class: 'muted small media-status', id: 'media-status' }, media.status(g.media)),
+      field('Fit', mkSelect('fit', FITS)),
+      field('Mapping', mkSelect('span', SPANS)),
+      field('Beat effect', videoFxSel),
+      ...(g.videoFx && g.videoFx !== 'none' ? [
+        field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; })),
+        field('Depth', ...mkRange('fxDepth', 0, 1, 0.01, pct)),
+      ] : []),
+    ]
+    : [
+      el('div', { class: 'color-row' },
+        usedBy('A', field('Color A', liveField(el('input', { type: 'color', value: g.colorA }), (i) => { g.colorA = i.value; }))),
+        usedBy('B', field('Color B', liveField(el('input', { type: 'color', value: g.colorB }), (i) => { g.colorB = i.value; }))),
+        usedBy('speed', field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; }))),
+      ),
+    ];
+
+  box.replaceChildren(...[
+    field('Effect', effectSel),
+    el('div', { class: 'muted small', id: 'effect-desc' }, effect?.desc || ''),
+    ...specific,
+    field('Brightness', ...mkRange('intensity', 0, 1, 0.01, pct)),
+    field('Audio react', ...mkRange('audio', 0, 1, 0.01, pct)),
+    isVideo ? null : usedBy('width', field('Line width', ...mkRange('border', 1, 40, 1, (v) => `${v}px`))),
+    // Only shown for effects that have a tail (last row, so nothing above it moves).
+    effect?.uses?.includes('tail') ? field('Tail length', ...mkRange('tail', 0.05, 0.95, 0.01, pct)) : null,
+  ].filter(Boolean));
+  box.querySelectorAll('input[type="range"]').forEach(syncRange);
+}
+
+const lookOf = (g) => Object.fromEntries(LOOK_KEYS.map((k) => [k, structuredClone(g[k])]));
+/** Per-shape settings a scene stores (currently only visibility). */
+const shapeLookOf = (sh) => ({ hidden: !!sh.hidden });
+const sceneSnapshot = (st) => ({
+  groups: Object.fromEntries(st.groups.map((g) => [g.id, lookOf(g)])),
+  shapes: Object.fromEntries(st.shapes.map((sh) => [sh.id, shapeLookOf(sh)])),
+});
+
+function moveScene(sc, dir) {
+  change((st) => {
+    const i = st.scenes.indexOf(sc), j = i + dir;
+    if (j < 0 || j >= st.scenes.length) return;
+    [st.scenes[i], st.scenes[j]] = [st.scenes[j], st.scenes[i]];
+  });
+}
+
+function updateScene(sc) {
+  change((st) => {
+    Object.assign(sc, sceneSnapshot(st));
+    setActiveScene(st, sc.id);
+  });
+}
+
+/** Does the live look differ from what this scene stores? (Same rules as recall:
+ *  a setting the scene doesn't store is ignored; a group it doesn't know counts as a change.) */
+function sceneIsDirty(sc) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const groupsChanged = state.groups.some((g) => {
+    const look = sc.groups?.[g.id];
+    return !look || LOOK_KEYS.some((k) => k in look && !same(look[k], g[k]));
+  });
+  const shapesChanged = state.shapes.some((sh) => {
+    const look = sc.shapes?.[sh.id];
+    return !look || !same(look.hidden, !!sh.hidden);
+  });
+  return groupsChanged || shapesChanged;
+}
+
+/** Called every few frames: re-render the scene list when the active scene becomes (un)modified. */
+function checkSceneDirty() {
+  const sc = activeScene();
+  const dirty = !!sc && sceneIsDirty(sc);
+  if (dirty !== activeSceneDirty) { activeSceneDirty = dirty; renderScenes(); }
+}
+
+function sceneMenuItems(sc) {
+  const i = state.scenes.indexOf(sc);
+  return [
+    { label: 'Rename', action: () => rename('Scene name', sc.name, (n) => { sc.name = n; }) },
+    { label: 'Update to current look', action: () => updateScene(sc) },
+    {
+      label: 'Duplicate',
+      action: () => {
+        const copy = { ...structuredClone(sc), id: newId('sc'), name: `${sc.name} copy` };
+        change((st) => st.scenes.splice(st.scenes.indexOf(sc) + 1, 0, copy));
+      },
+    },
+    'sep',
+    { label: 'Move Up', action: () => moveScene(sc, -1), disabled: i === 0 },
+    { label: 'Move Down', action: () => moveScene(sc, 1), disabled: i === state.scenes.length - 1 },
+    'sep',
+    {
+      label: 'Delete', danger: true,
+      action: () => change((st) => {
+        st.scenes = st.scenes.filter((x) => x.id !== sc.id);
+        if (st.activeScene === sc.id) setActiveScene(st, null);
+      }),
+    },
+  ];
+}
+
+function renderScenes() {
+  const list = $('#scene-list');
+  list.replaceChildren(...state.scenes.map((sc, i) => el('div', {
+    class: `row${sc.id === state.activeScene ? ' active' : ''}`,
+    'data-scene-id': sc.id,
+    title: 'Click to recall · right-click for options',
+    onclick: () => recallScene(i),
+    oncontextmenu: rowContextMenu(sc.id, () => {}, () => sceneMenuItems(sc)),
+  },
+  el('kbd', {}, i < 9 ? String(i + 1) : '·'),
+  el('span', { class: 'name' }, sc.name),
+  sc.id === state.activeScene && activeSceneDirty ? el('button', {
+    class: 'mini ghost scene-update',
+    title: 'Unsaved changes — click to store the current look in this scene',
+    onclick: (e) => { e.stopPropagation(); updateScene(sc); },
+  }, '⤓') : null,
+  moreButton(sc.id, () => {}, () => sceneMenuItems(sc)),
+  )));
+  if (!state.scenes.length) list.append(el('div', { class: 'muted small' }, 'Save the current look of all groups, recall with keys 1–9.'));
+}
+
+// ---------------------------------------------------------------- output window
+async function openOutput() {
+  let features = 'popup,width=960,height=540';
+  try {
+    if ('getScreenDetails' in window) {
+      const sd = await window.getScreenDetails();
+      const other = sd.screens.find((s) => s !== sd.currentScreen);
+      if (other) features = `popup,left=${other.availLeft},top=${other.availTop},width=${other.availWidth},height=${other.availHeight}`;
+    }
+  } catch { /* permission denied – fall back to a normal popup */ }
+  const win = window.open('output.html', 'projection-output', features);
+  if (!win) alert('The popup was blocked. Allow popups for this page, or open output.html in a new window yourself.');
+}
+
+channel.on((msg) => {
+  if (msg.type === 'hello') {
+    broadcastState();
+    broadcastView();
+  } else if (msg.type === 'outputSize') {
+    outputSize = { w: msg.w, h: msg.h };
+    outputConnected = true;
+    $('#output-status').textContent = `Output connected · ${msg.w}×${msg.h}${msg.fullscreen ? ' · fullscreen' : ''}`;
+    $('#output-status').classList.add('ok');
+    layoutStage();
+  } else if (msg.type === 'bye') {
+    outputConnected = false;
+    $('#output-status').textContent = 'Output closed — preview only';
+    $('#output-status').classList.remove('ok');
+  }
+});
+
+// ---------------------------------------------------------------- project files
+function exportProject() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = el('a', { href: URL.createObjectURL(blob), download: 'projection-map.json' });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function importProject(file) {
+  try {
+    replaceState(normalizeProject(JSON.parse(await file.text())));
+  } catch (err) {
+    alert(`Could not import: ${err.message}`);
+  }
+}
+
+// ---------------------------------------------------------------- wiring
+$('#add-quad').onclick = addQuad;
+$('#add-tri').onclick = addTriangle;
+$('#add-circle').onclick = addCircle;
+$('#draw-poly').onclick = () => setMode(mode === 'draw' ? 'select' : 'draw');
+$('#add-group').onclick = () => {
+  const g = makeGroup(`Group ${state.groups.length + 1}`, 'solid', '#ffffff', '#ff2bd6');
+  change((s) => s.groups.push(g));
+  selectedGroupId = g.id;
+  renderPanels();
+};
+$('#save-scene').onclick = saveScene;
+$('#open-output').onclick = openOutput;
+$('#calib').onchange = (e) => setView({ calib: e.target.checked });
+$('#scene-fade').onchange = (e) => change((s) => { s.sceneFade = +e.target.value; }, { rebuild: false });
+$('#test-pattern').onchange = (e) => setView({ testPattern: e.target.checked });
+$('#blackout').onchange = (e) => setView({ blackout: e.target.checked });
+$('#master').oninput = (e) => change((s) => { s.master = +e.target.value; }, { history: false, rebuild: false });
+$('#bpm').onchange = (e) => setBpm(+e.target.value);
+$('#tap').onclick = tap;
+$('#resync').onclick = resync;
+$('#undo').onclick = undo;
+$('#redo').onclick = redo;
+$('#export').onclick = exportProject;
+$('#import-btn').onclick = () => $('#import').click();
+$('#import').onchange = (e) => { if (e.target.files[0]) importProject(e.target.files[0]); e.target.value = ''; };
+$('#new-project').onclick = () => { if (confirm('Start a new project? (You can undo this.)')) replaceState(defaultProject()); };
+$('#mic').onclick = async () => {
+  if (mic.active) {
+    mic.stop();
+    channel.send('audio', { energy: 0 });
+  } else {
+    try { await mic.start(); } catch (err) { alert(`Microphone unavailable: ${err.message}`); }
+  }
+  $('#mic').textContent = mic.active ? 'Disable microphone' : 'Enable microphone';
+  $('#mic').classList.toggle('active', mic.active);
+};
+
+window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  const mod = e.metaKey || e.ctrlKey;
+  const k = e.key;
+  if (k === ' ') {
+    e.preventDefault(); // no page scroll / button click: Space is "hold to pan"
+    if (!spaceDown) { spaceDown = true; if (!panDrag) overlay.style.cursor = 'grab'; }
+    return;
+  }
+  if (tag === 'BUTTON' && k === 'Enter') return; // let the focused button handle it
+
+  // Zoom: ⌘= / ⌘+ in, ⌘− out, ⌘0 fit (instead of the browser's page zoom)
+  if (mod && (k === '=' || k === '+')) { e.preventDefault(); zoomBy(1.5); return; }
+  if (mod && (k === '-' || k === '_')) { e.preventDefault(); zoomBy(1 / 1.5); return; }
+  if (mod && k === '0') { e.preventDefault(); zoomFit(); return; }
+  if (mod && k.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && k.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+  if (menuEl && k === 'Escape') { closeMenu(); return; }
+  if (mod && k.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); return; }
+  // ⌥⌘] / ⌥⌘[ (e.code, because ⌥ changes e.key on a Mac keyboard)
+  if (mod && e.altKey && e.code === 'BracketRight') { e.preventDefault(); reorderSelection('front'); return; }
+  if (mod && e.altKey && e.code === 'BracketLeft') { e.preventDefault(); reorderSelection('back'); return; }
+  if (mod) return;
+
+  if (k.startsWith('Arrow')) {
+    if (!selShape()) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    nudge(k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0, k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0);
+    return;
+  }
+  if (k === 'Tab' && selShape()) {
+    e.preventDefault();
+    const n = selShape().verts.length;
+    const vi = view.selectedVertex;
+    setView({ selectedVertex: e.shiftKey ? (vi <= 0 ? n - 1 : vi - 1) : (vi + 1) % n });
+    return;
+  }
+  if (k === 'Escape') { if (mode === 'draw') setMode('select'); else select(null); return; }
+  if (k === 'Enter') { if (mode === 'draw') finishPolygon(); else renameSelection(); return; }
+  if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteSelection(); return; }
+  if (/^[1-9]$/.test(k)) { recallScene(+k - 1); return; }
+  switch (k.toLowerCase()) {
+    case 'c': setView({ calib: !view.calib }); break;
+    case 'g': setView({ testPattern: !view.testPattern }); break;
+    case 'b': setView({ blackout: !view.blackout }); break;
+    case 't': tap(); break;
+    case 'r': resync(); break;
+    case 'q': addQuad(); break;
+    case 'p': setMode(mode === 'draw' ? 'select' : 'draw'); break;
+    case 'n': if (!mod) setCanvasPref('names', !canvasPrefs.names); break;
+    default:
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ') { spaceDown = false; if (!panDrag) overlay.style.cursor = ''; }
+});
+window.addEventListener('blur', () => { spaceDown = false; });
+
+// ---- Canvas settings (editor view only; remembered per browser)
+const PREFS_KEY = 'projection-mapper/canvas-prefs';
+function setCanvasPref(key, value) {
+  canvasPrefs[key] = value;
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(canvasPrefs)); } catch { /* not persisted */ }
+}
+const canvasMenuItems = () => [
+  { label: 'Show shape names', kbd: 'N', checked: canvasPrefs.names, action: () => setCanvasPref('names', !canvasPrefs.names) },
+  { label: 'Snap to corners and edges', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
+];
+const canvasBtn = $('#canvas-menu');
+canvasBtn.onclick = () => {
+  if (menuEl && menuForId === 'canvas-menu') { closeMenu(); return; }
+  const r = canvasBtn.getBoundingClientRect();
+  openMenu(r.left, r.bottom + 4, 'canvas-menu', canvasMenuItems());
+  canvasBtn.classList.add('open');
+};
+
+$('#zoom-in').onclick = () => zoomBy(1.5);
+$('#zoom-out').onclick = () => zoomBy(1 / 1.5);
+$('#zoom-label').onclick = zoomFit;
+updateZoomLabel();
+
+// ---------------------------------------------------------------- frame loop
+function drawOverlay() {
+  const W = overlay.width, H = overlay.height;
+  const dpr = W / (stageRect().width || 1);
+  const o = outRect();
+  const X = (x) => (o.x + x * o.w) * dpr; // normalized output → overlay canvas px
+  const Y = (y) => (o.y + y * o.h) * dpr;
+  ctx.clearRect(0, 0, W, H);
+  // Output area border
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = dpr;
+  ctx.strokeRect(X(0) - dpr / 2, Y(0) - dpr / 2, o.w * dpr + dpr, o.h * dpr + dpr);
+  // Test pattern, as on the projector (scaled to the preview)
+  if (view.testPattern) {
+    drawTestPattern(ctx, { x: X(0), y: Y(0), w: o.w * dpr, h: o.h * dpr }, dpr * Math.max(0.5, zoom * 0.5),
+      `${outputSize.w} × ${outputSize.h}`);
+    ctx.font = `${11 * dpr}px system-ui, sans-serif`; // restore overlay text settings
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+  }
+  ctx.lineJoin = 'round';
+  ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const path = (verts) => {
+    ctx.beginPath();
+    verts.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
+    ctx.closePath();
+  };
+
+  // Back to front, selected last so its handles are on top. A hidden but
+  // selected shape is still outlined (dashed) so it can be found and edited.
+  const visible = frontToBack();
+  const list = visible.slice().reverse();
+  const selected = selShape();
+  if (selected) { const i = list.indexOf(selected); if (i >= 0) list.splice(i, 1); list.push(selected); }
+  for (const s of list) {
+    const sel = s === selected;
+    const hidden = !visible.includes(s);
+    path(s.verts);
+    ctx.lineWidth = (sel ? 2 : 1) * dpr;
+    ctx.strokeStyle = sel ? '#ffd21f' : 'rgba(255,255,255,0.45)';
+    ctx.setLineDash(hidden ? [6 * dpr, 4 * dpr] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const [cx, cy] = centroid(s.verts);
+    ctx.fillStyle = sel ? '#ffd21f' : 'rgba(255,255,255,0.55)';
+    if (canvasPrefs.names) ctx.fillText(s.name, X(cx), Y(cy));
+    if (sel) {
+      s.verts.forEach(([x, y], i) => {
+        const r = (i === view.selectedVertex ? 6 : 4.5) * dpr;
+        ctx.fillStyle = i === view.selectedVertex ? '#ffd21f' : '#111';
+        ctx.strokeStyle = '#ffd21f';
+        ctx.lineWidth = 1.5 * dpr;
+        ctx.beginPath();
+        ctx.rect(X(x) - r, Y(y) - r, r * 2, r * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+  }
+
+  if (mode === 'draw' && drawPts.length) {
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.beginPath();
+    drawPts.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
+    if (mouseNorm) {
+      ctx.setLineDash([5 * dpr, 4 * dpr]);
+      ctx.lineTo(X(mouseNorm[0]), Y(mouseNorm[1]));
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#4ade80';
+    drawPts.forEach(([x, y], i) => {
+      ctx.beginPath();
+      ctx.arc(X(x), Y(y), (i === 0 ? 6 : 3.5) * dpr, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  if (snapMark) {
+    ctx.beginPath();
+    ctx.arc(X(snapMark[0]), Y(snapMark[1]), 7 * dpr, 0, Math.PI * 2);
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2 * dpr;
+    ctx.stroke();
+  }
+}
+
+const beatDot = $('#beat-dot');
+let lastBeat = -1;
+let frameCount = 0;
+
+function frame() {
+  const beats = beatsAt(state.tempo);
+  const energy = mic.update();
+  if (mic.active) channel.send('audio', { energy });
+
+  media.sync(state);
+  renderer?.render(state, { beats, audio: energy }, { ...view, calib: false, blackout: false }, media, outRect());
+  updateMediaStatus();
+  if (++frameCount % 10 === 0) checkSceneDirty();
+  drawOverlay();
+
+  const beat = Math.floor(beats);
+  if (beat !== lastBeat) {
+    lastBeat = beat;
+    beatDot.classList.toggle('downbeat', ((beat % 4) + 4) % 4 === 0);
+  }
+  // Flash on the beat, then fade out quickly; the downbeat (white) also swells.
+  const env = Math.pow(1 - (beats - beat), 4);
+  beatDot.style.opacity = (0.2 + 0.8 * env).toFixed(2);
+  beatDot.style.transform = beatDot.classList.contains('downbeat') ? `scale(${(1 + 0.6 * env).toFixed(2)})` : '';
+  $('#meter-fill').style.width = `${Math.round(energy * 100)}%`;
+  requestAnimationFrame(frame);
+}
+
+// Keys help: remember whether it is open.
+const keysHelp = $('#keys-help');
+try { keysHelp.open = localStorage.getItem('projection-mapper/keys-open') === '1'; } catch { /* ignore */ }
+keysHelp.addEventListener('toggle', () => {
+  try { localStorage.setItem('projection-mapper/keys-open', keysHelp.open ? '1' : '0'); } catch { /* ignore */ }
+});
+
+layoutStage();
+renderPanels();
+refreshCameras().then(renderGroupEditor);
+navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshCameras().then(renderGroupEditor));
+cleanupFiles(state).catch(() => {}); // drop stored videos nothing refers to any more
+broadcastState();
+broadcastView();
+requestAnimationFrame(frame);

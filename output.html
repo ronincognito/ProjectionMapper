@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Projection Output</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #pattern { position: fixed; inset: 0; pointer-events: none; }
+    #hint {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      font: 13px system-ui, sans-serif; color: #aaa; background: rgba(20, 20, 20, .85);
+      padding: 8px 14px; border-radius: 8px; transition: opacity .4s; pointer-events: none;
+    }
+    body.idle { cursor: none; }
+    body.idle #hint { opacity: 0; }
+  </style>
+</head>
+<body>
+  <canvas id="out"></canvas>
+  <canvas id="pattern"></canvas>
+  <div id="hint" hidden>Double-click or press <b>F</b> for fullscreen</div>
+  <script type="module" src="src/output.js"></script>
+</body>
+</html>

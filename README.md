@@ -1,0 +1,53 @@
+# Projection Mapper (browser prototype)
+
+A minimal HeavyM-style projection mapping tool: plain ES modules + WebGL2, no build step, no dependencies.
+
+## Run
+
+```sh
+./run.sh            # serves on http://127.0.0.1:8765 and opens Chrome
+```
+
+Use Chrome: it supports placing the output window on a second screen (Window Management API) and Web MIDI later on.
+
+## Workflow
+
+1. Connect the projector as an **extended** display (not mirrored).
+2. Click **Open output window**. On Chrome it asks for permission to place the window on the other screen. Double-click the output window, or press **F**, to go fullscreen.
+3. Use the **Test pattern** (key G) to aim and focus the projector. Then, with **Calibration** on (key C), add shapes and drag their corners until they line up with the real surfaces. Corners snap to other shapes' corners and edges (hold ⌘ to place freely). Zoom in for fine work (pinch, ⌘ scroll, or the zoom controls); shift-drag, arrow keys and Tab help with fine alignment.
+4. Organize shapes in the **Layers** tree (groups with their shapes underneath; drag to regroup or reorder, eye icon to hide). Put shapes into **groups** and give each group an effect, two colors, a speed, a brightness, audio reactivity and a line width.
+   - **Video**: choose the *Video* effect, then a source: a video file, or a camera / capture device (webcam, HDMI capture card, iPhone Continuity Camera, or a virtual camera such as OBS Virtual Camera to bring in any app or screen). *Fit* chooses crop / letterbox / stretch; *Mapping* plays the video per shape (with perspective) or once across the whole group.
+5. Turn calibration off, set the tempo (type a BPM, or tap **T**, with **R** to set the downbeat), and optionally enable the microphone.
+6. Save **scenes** (a snapshot of every group's look and of which shapes are shown) and recall them with keys 1–9. Scene changes crossfade; set the time (or Cut) at the bottom of the Scenes panel.
+7. The project autosaves to localStorage. Use **Export** to save it as a JSON file.
+
+## Structure
+
+| File | Role |
+|---|---|
+| `index.html`, `src/editor.js`, `src/editor.css` | Editor UI. It holds the state and is the single source of truth. |
+| `output.html`, `src/output.js` | Projector window. It only renders what it receives. |
+| `src/renderer.js`, `src/shaders.js` | WebGL2 renderer. One shader handles every shape and effect. |
+| `src/geometry.js` | Homography (perspective warp) and hit testing. |
+| `src/clock.js` | Shared beat clock, derived from BPM and origin time. |
+| `src/audio.js` | Microphone energy level (bass-weighted, with auto-gain). |
+| `src/sync.js` | BroadcastChannel messaging between editor and output. |
+| `src/project.js` | Project model, defaults and persistence. |
+| `src/media.js` | Video sources: files in IndexedDB, cameras via getUserMedia; one MediaManager per window. |
+| `src/testpattern.js` | Projector test pattern (grid, circle, corner markers, resolution). |
+
+How it works: each shape is drawn as its bounding box. The fragment shader tests whether each pixel is inside the polygon, computes the perspective UV (homography for quads, bounding box for other polygons) and the distance to the edges, then applies the group's effect. Layer order follows the Layers list: higher in the list = in front. Fill effects are opaque, so a front shape hides what is behind it. Outline and Edge tracer are transparent inside, so a copy of a shape in an outline group can sit on top of a fill.
+
+## Video notes
+
+- Video files are stored in the browser (IndexedDB), not in the exported JSON. On another computer, choose the file again.
+- The editor preview and the output window each play their own copy, so a file video can drift slightly between the two. The projector output is what counts.
+- Cameras: if Chrome asks for camera permission again in the output window, allow it there (choose "Allow on every visit" to avoid this).
+
+## Ideas for next steps
+
+- Images per group
+- Mesh / bezier warping for curved surfaces
+- MIDI mapping (Web MIDI) for scenes and parameters
+- Crossfade length in beats, per-scene transitions and an automatic sequencer
+- Edge masks and soft-edge blending for multiple projectors

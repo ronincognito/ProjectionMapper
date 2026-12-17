@@ -1,0 +1,117 @@
+// Project model, defaults and persistence.
+import { now } from './clock.js';
+import { EFFECTS } from './shaders.js';
+
+const STORAGE_KEY = 'projection-mapper/project/v1';
+
+export const SPEEDS = [0.25, 0.5, 1, 2, 4];
+export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail'];
+
+export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 9);
+
+const GROUP_DEFAULTS = {
+  name: 'Group', effect: 'pulse', colorA: '#00e5ff', colorB: '#ff2bd6',
+  speed: 1, intensity: 1, audio: 0, border: 6, hidden: false,
+  media: null,   // video source, see media.js
+  fit: 'cover',  // stretch | cover | contain
+  span: 'shape', // shape: video per shape (perspective) | group: one video across the group
+  videoFx: 'none', // beat effect on top of video: none | pulse | strobe
+  fxDepth: 0.8,    // 0..1, how dark the video gets between flashes
+  tail: 0.35,      // edge tracer: tail length, fraction of the shape's outline
+};
+
+export function makeGroup(name, effect = 'pulse', colorA = '#00e5ff', colorB = '#ff2bd6') {
+  return { ...GROUP_DEFAULTS, id: newId('g'), name, effect, colorA, colorB };
+}
+
+export function makeShape(verts, group, name) {
+  return { id: newId('s'), name, group, verts: verts.map((v) => [v[0], v[1]]) };
+}
+
+export function quadAt(cx, cy, w, h) {
+  return [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2]];
+}
+
+export function defaultProject() {
+  const edges = makeGroup('Edges', 'tracer', '#00e5ff', '#ff2bd6');
+  const faces = makeGroup('Faces', 'pulse', '#ff2bd6', '#00e5ff');
+  return {
+    version: 1,
+    master: 1,
+    tempo: { bpm: 120, origin: now() },
+    groups: [edges, faces],
+    shapes: [
+      makeShape(quadAt(0.3, 0.5, 0.25, 0.4), edges.id, 'Shape 1'),
+      makeShape(quadAt(0.7, 0.5, 0.25, 0.4), faces.id, 'Shape 2'),
+    ],
+    scenes: [],
+  };
+}
+
+/**
+ * Scene crossfade in progress? `project.fade` = { from: {groups, shapes}, start, dur } is set when a
+ * scene is recalled; `from` holds the look before the recall. Returns the outgoing project and
+ * how much of it still shows (1 → 0), or null when no fade is running.
+ */
+export function fadeFrom(project, t) {
+  const f = project.fade;
+  if (!f || !(f.dur > 0) || t >= f.start + f.dur || t < f.start - 100) return null;
+  const k = Math.min(Math.max((t - f.start) / f.dur, 0), 1);
+  const alpha = 1 - k * k * (3 - 2 * k); // smooth in and out
+  return {
+    alpha,
+    project: {
+      ...project,
+      groups: project.groups.map((g) => ({ ...g, ...(f.from.groups?.[g.id] || {}) })),
+      shapes: project.shapes.map((s) => ({ ...s, ...(f.from.shapes?.[s.id] || {}) })),
+    },
+  };
+}
+
+/** Fill in missing fields so older/imported files keep working. */
+export function normalizeProject(p) {
+  if (!p || typeof p !== 'object') throw new Error('Not a project file');
+  const out = {
+    version: 1,
+    master: typeof p.master === 'number' ? p.master : 1,
+    tempo: p.tempo && p.tempo.bpm ? { bpm: +p.tempo.bpm, origin: +p.tempo.origin || now() } : { bpm: 120, origin: now() },
+    groups: (Array.isArray(p.groups) ? p.groups : []).map((g) => ({ ...GROUP_DEFAULTS, ...g, id: g.id || newId('g') })),
+    shapes: [],
+    scenes: Array.isArray(p.scenes) ? p.scenes : [],
+    activeScene: null,
+    sceneFade: typeof p.sceneFade === 'number' ? p.sceneFade : 1, // crossfade time (s) when recalling a scene
+  };
+  if (out.scenes.some((sc) => sc.id === p.activeScene)) out.activeScene = p.activeScene;
+  if (!out.groups.length) out.groups.push(makeGroup('Group 1'));
+  const validEffects = new Set(EFFECTS.map((e) => e.id));
+  out.groups.forEach((g) => { if (!validEffects.has(g.effect)) g.effect = 'solid'; });
+  const groupIds = new Set(out.groups.map((g) => g.id));
+  out.shapes = (Array.isArray(p.shapes) ? p.shapes : [])
+    .filter((s) => Array.isArray(s.verts) && s.verts.length >= 3)
+    .map((s, i) => ({
+      id: s.id || newId('s'),
+      name: s.name || `Shape ${i + 1}`,
+      group: groupIds.has(s.group) ? s.group : out.groups[0].id,
+      hidden: !!s.hidden,
+      verts: s.verts.map((v) => [+v[0], +v[1]]),
+    }));
+  // Scenes saved before shape visibility was part of a scene: at that time visibility
+  // was the same in every scene, so the shapes' current visibility is what they meant.
+  out.scenes.forEach((sc) => {
+    if (!sc.shapes) sc.shapes = Object.fromEntries(out.shapes.map((sh) => [sh.id, { hidden: sh.hidden }]));
+  });
+  return out;
+}
+
+export function loadProject() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? normalizeProject(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveProject(p) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch { /* storage full/blocked */ }
+}

@@ -1,0 +1,316 @@
+// WebGL2 renderer shared by the editor preview and the output window.
+import { VERT, FRAG, EFFECTS, MAX_VERTS } from './shaders.js';
+import { shapeInvH, bbox } from './geometry.js';
+import { now } from './clock.js';
+import { fadeFrom } from './project.js';
+
+// Crossfade: the outgoing scene, drawn to a texture, on top of the new one with alpha 1 → 0.
+const COMPOSITE_VERT = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
+void main() { vUv = aPos; gl_Position = vec4(aPos * 2.0 - 1.0, 0.0, 1.0); }`;
+const COMPOSITE_FRAG = `#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform float uAlpha;
+out vec4 outColor;
+void main() { outColor = texture(uTex, vUv) * uAlpha; }`;
+
+/** Approximate width/height of a shape in pixels (quads: average opposite edges). */
+function pixelAspect(verts, W, H) {
+  const d = (a, b) => Math.hypot((b[0] - a[0]) * W, (b[1] - a[1]) * H);
+  if (verts.length === 4) {
+    const [p0, p1, p2, p3] = verts;
+    return (d(p0, p1) + d(p3, p2)) / Math.max(d(p0, p3) + d(p1, p2), 1e-6);
+  }
+  const b = bbox(verts);
+  return ((b.maxX - b.minX) * W) / Math.max((b.maxY - b.minY) * H, 1e-6);
+}
+
+const UNIFORMS = [
+  'uBBox', 'uRes', 'uVerts', 'uCount', 'uInvH', 'uPerim', 'uBeats', 'uAudio', 'uMaster',
+  'uEffect', 'uColA', 'uColB', 'uSpeed', 'uIntensity', 'uAudioAmt', 'uBorder', 'uSeed',
+  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uView',
+];
+
+const FIT_INDEX = { stretch: 0, cover: 1, contain: 2 };
+const VIDEO_FX_INDEX = { none: 0, pulse: 1, strobe: 2 };
+
+const EFFECT_INDEX = Object.fromEntries(EFFECTS.map((e) => [e.id, e.code]));
+
+function compile(gl, type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+
+function link(gl, vs, fs) {
+  const p = gl.createProgram();
+  gl.bindAttribLocation(p, 0, 'aPos'); // both programs share the quad's vertex array
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+const rgbCache = new Map();
+function hexToRgb(hex) {
+  let c = rgbCache.get(hex);
+  if (!c) {
+    const n = parseInt(String(hex).replace('#', ''), 16) || 0;
+    c = [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    rgbCache.set(hex, c);
+  }
+  return c;
+}
+
+export class Renderer {
+  /** @param options.alpha  transparent canvas outside the output area (editor) */
+  constructor(canvas, { alpha = false } = {}) {
+    this.canvas = canvas;
+    this.alpha = alpha;
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha, premultipliedAlpha: true });
+    if (!gl) throw new Error('WebGL2 is not available in this browser.');
+    this.gl = gl;
+    this.prog = link(gl, VERT, FRAG);
+    this.u = {};
+    for (const n of UNIFORMS) this.u[n] = gl.getUniformLocation(this.prog, n);
+    this.vao = gl.createVertexArray();
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(this.prog, 'aPos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    this.vertBuf = new Float32Array(MAX_VERTS * 2);
+    this.textures = new Map(); // <video> → { tex, frame }
+    this.frameNo = 0;
+    gl.useProgram(this.prog);
+    gl.uniform1i(this.u.uTex, 0);
+    this.comp = link(gl, COMPOSITE_VERT, COMPOSITE_FRAG);
+    this.compAlpha = gl.getUniformLocation(this.comp, 'uAlpha');
+    // The crossfade texture lives on unit 1, so it is never bound (unit 0 = video) while drawing into it.
+    gl.useProgram(this.comp);
+    gl.uniform1i(gl.getUniformLocation(this.comp, 'uTex'), 1);
+    gl.useProgram(this.prog);
+    this.fbo = null; // { fb, tex, w, h }, created on the first crossfade
+  }
+
+  /** Offscreen target the size of the canvas (for the outgoing scene during a crossfade). */
+  fadeTarget(W, H) {
+    const { gl } = this;
+    if (this.fbo && this.fbo.w === W && this.fbo.h === H) return this.fbo;
+    if (this.fbo) { gl.deleteFramebuffer(this.fbo.fb); gl.deleteTexture(this.fbo.tex); }
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+    this.fbo = { fb, tex, w: W, h: H };
+    return this.fbo;
+  }
+
+  /** Upload the current video frame (once per render) and bind it to unit 0. */
+  bindVideo(video) {
+    const { gl } = this;
+    let t = this.textures.get(video);
+    if (!t) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      t = { tex, frame: -1 };
+      this.textures.set(video, t);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    if (t.frame !== this.frameNo) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      t.frame = this.frameNo;
+    }
+  }
+
+  /** Free textures of videos that were not drawn this frame. */
+  pruneTextures() {
+    for (const [video, t] of this.textures) {
+      if (t.frame !== this.frameNo) { this.gl.deleteTexture(t.tex); this.textures.delete(video); }
+    }
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+  }
+
+  /**
+   * @param project  project state (shapes, groups, master)
+   * @param frame    { beats, audio }
+   * @param view     { calib, blackout, selectedId, selectedVertex }
+   * @param media    MediaManager (optional) — provides <video> elements for video groups
+   * @param rect     where the output goes on the canvas, in CSS pixels {x, y, w, h}
+   *                 (editor zoom/pan); default: the whole canvas (output window)
+   */
+  render(project, frame, view, media = null, rect = null) {
+    const { gl, u } = this;
+    this.frameNo++;
+    this.resize();
+    const W = this.canvas.width, H = this.canvas.height;
+    const k = W / (this.canvas.clientWidth || W); // CSS px → canvas px
+    const R = rect ? { x: rect.x * k, y: rect.y * k, w: rect.w * k, h: rect.h * k } : { x: 0, y: 0, w: W, h: H };
+    const rw = Math.max(R.w, 1), rh = Math.max(R.h, 1);
+    gl.viewport(0, 0, W, H);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, this.alpha ? 0 : 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    // The output area is black; drawing is clipped to it.
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(Math.round(R.x), Math.round(H - R.y - R.h), Math.round(R.w), Math.round(R.h));
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!project || (view.blackout && !view.calib)) { gl.disable(gl.SCISSOR_TEST); return; }
+
+    this.drawProject(project, frame, view, media, W, H, R);
+
+    // Scene crossfade: draw the outgoing look offscreen and lay it over with fading alpha.
+    const fade = fadeFrom(project, now());
+    if (fade && !view.blackout) {
+      const t = this.fadeTarget(W, H);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT); // (scissored to the output area)
+      this.drawProject(fade.project, frame, { ...view, calib: false }, media, W, H, R);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(this.comp);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1f(this.compAlpha, fade.alpha);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    this.pruneTextures();
+  }
+
+  /** Draw all visible shapes of `project` into the current framebuffer (output area R). */
+  drawProject(project, frame, view, media, W, H, R) {
+    const { gl, u } = this;
+    const rw = Math.max(R.w, 1), rh = Math.max(R.h, 1);
+    gl.useProgram(this.prog);
+    gl.bindVertexArray(this.vao);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // premultiplied "over": front shapes cover back shapes
+
+    gl.uniform2f(u.uRes, rw, rh); // pixel size of the output area: line widths etc. follow the zoom
+    gl.uniform4f(u.uView, (2 * rw) / W, (-2 * rh) / H, (2 * R.x) / W - 1, 1 - (2 * R.y) / H);
+    // Wrap the beat counter so float32 precision stays good in the shader.
+    // 960 is divisible by every speed/period combination used by the effects.
+    gl.uniform1f(u.uBeats, ((frame.beats % 960) + 960) % 960);
+    gl.uniform1f(u.uAudio, frame.audio || 0);
+    gl.uniform1f(u.uMaster, view.blackout ? 0 : project.master);
+
+    // Layer order: first group / first shape in the list is in front.
+    // Build that front-to-back list of visible shapes, then draw it back to front.
+    const groups = new Map(project.groups.map((g) => [g.id, g]));
+    const groupSize = new Map();
+    const groupIndex = new Map();
+    const frontToBack = [];
+    for (const g of project.groups) {
+      if (g.hidden) continue;
+      for (const s of project.shapes) {
+        if (s.group !== g.id || s.hidden) continue;
+        const n = groupSize.get(g.id) || 0;
+        groupIndex.set(s.id, n); // chase runs top → bottom
+        groupSize.set(g.id, n + 1);
+        frontToBack.push(s);
+      }
+    }
+
+    // Groups mapped "across group" use one box spanning all their visible shapes.
+    const groupBox = new Map();
+    for (const s of frontToBack) {
+      const g = groups.get(s.group);
+      if (g.effect !== 'video' || g.span !== 'group') continue;
+      const b = bbox(s.verts);
+      const cur = groupBox.get(g.id);
+      groupBox.set(g.id, cur ? {
+        minX: Math.min(cur.minX, b.minX), minY: Math.min(cur.minY, b.minY),
+        maxX: Math.max(cur.maxX, b.maxX), maxY: Math.max(cur.maxY, b.maxY),
+      } : b);
+    }
+
+    const mx = 14 / rw, my = 14 / rh; // margin for calibration handles
+    frontToBack.reverse().forEach((s, i) => {
+      const g = groups.get(s.group);
+      const n = Math.min(s.verts.length, MAX_VERTS);
+      if (!g || n < 3) return;
+
+      this.vertBuf.fill(0);
+      let perim = 0;
+      for (let k = 0; k < n; k++) {
+        const a = s.verts[k], b = s.verts[(k + 1) % n];
+        this.vertBuf[k * 2] = a[0];
+        this.vertBuf[k * 2 + 1] = a[1];
+        perim += Math.hypot((b[0] - a[0]) * rw, (b[1] - a[1]) * rh);
+      }
+      const bb = bbox(s.verts);
+      const pad = view.calib ? 1 : 0;
+      gl.uniform4f(u.uBBox, bb.minX - mx * pad, bb.minY - my * pad, bb.maxX + mx * pad, bb.maxY + my * pad);
+      gl.uniform2fv(u.uVerts, this.vertBuf);
+      gl.uniform1i(u.uCount, n);
+      const gb = groupBox.get(g.id);
+      if (gb) {
+        const w = Math.max(gb.maxX - gb.minX, 1e-6), h = Math.max(gb.maxY - gb.minY, 1e-6);
+        gl.uniformMatrix3fv(u.uInvH, true, [1 / w, 0, -gb.minX / w, 0, 1 / h, -gb.minY / h, 0, 0, 1]);
+      } else {
+        gl.uniformMatrix3fv(u.uInvH, true, shapeInvH(s.verts));
+      }
+
+      const video = g.effect === 'video' && media ? media.video(g.media) : null;
+      gl.uniform1i(u.uHasTex, video ? 1 : 0);
+      gl.uniform1i(u.uVideoFx, VIDEO_FX_INDEX[g.videoFx] ?? 0);
+      gl.uniform1f(u.uFxDepth, g.fxDepth ?? 1);
+      if (video) {
+        this.bindVideo(video);
+        const target = gb ? ((gb.maxX - gb.minX) * rw) / Math.max((gb.maxY - gb.minY) * rh, 1e-6) : pixelAspect(s.verts, rw, rh);
+        gl.uniform1f(u.uAspect, target / (video.videoWidth / video.videoHeight));
+        gl.uniform1i(u.uFit, FIT_INDEX[g.fit] ?? 1);
+      }
+      gl.uniform1f(u.uPerim, perim);
+
+      gl.uniform1i(u.uEffect, EFFECT_INDEX[g.effect] ?? 0);
+      gl.uniform3fv(u.uColA, hexToRgb(g.colorA));
+      gl.uniform3fv(u.uColB, hexToRgb(g.colorB));
+      gl.uniform1f(u.uSpeed, g.speed);
+      gl.uniform1f(u.uIntensity, g.intensity);
+      gl.uniform1f(u.uAudioAmt, g.audio);
+      gl.uniform1f(u.uBorder, g.border);
+      gl.uniform1f(u.uTail, g.tail ?? 0.35);
+      gl.uniform1f(u.uSeed, (i * 0.137) % 1);
+      gl.uniform1f(u.uIndex, groupIndex.get(s.id));
+      gl.uniform1f(u.uGroupSize, groupSize.get(s.group));
+
+      const selected = s.id === view.selectedId;
+      gl.uniform1i(u.uCalib, view.calib ? (selected ? 2 : 1) : 0);
+      gl.uniform1i(u.uSelVert, selected ? view.selectedVertex : -1);
+
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    });
+  }
+}

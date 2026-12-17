@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Projection Mapper</title>
+  <link rel="stylesheet" href="src/editor.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="top-left">
+      <div class="brand"><span class="logo">◢</span> Projection Mapper</div>
+      <div class="shape-tools" role="toolbar" aria-label="Add shape">
+        <button id="add-quad" class="icon-btn" title="Add quad (Q)" aria-label="Add quad">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 5l12-1 1 11-13 1z"/></svg>
+        </button>
+        <button id="add-circle" class="icon-btn" title="Add circle" aria-label="Add circle">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="6.5"/></svg>
+        </button>
+        <button id="add-tri" class="icon-btn" title="Add triangle" aria-label="Add triangle">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 3.5l7 13H3z"/></svg>
+        </button>
+        <button id="draw-poly" class="icon-btn" title="Draw polygon (P)" aria-label="Draw polygon">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M4 7l5-4 7 4-2 9H6z"/><circle cx="4" cy="7" r="1.3" fill="currentColor"/><circle cx="9" cy="3" r="1.3" fill="currentColor"/><circle cx="16" cy="7" r="1.3" fill="currentColor"/><circle cx="14" cy="16" r="1.3" fill="currentColor"/><circle cx="6" cy="16" r="1.3" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <div class="zoom-tools" role="toolbar" aria-label="Zoom">
+        <button id="zoom-out" class="icon-btn" title="Zoom out (⌘−)" aria-label="Zoom out">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 10h10"/></svg>
+        </button>
+        <button id="zoom-label" class="zoom-label" title="Fit to stage (⌘0)">100%</button>
+        <button id="zoom-in" class="icon-btn" title="Zoom in (⌘=)" aria-label="Zoom in">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 10h10M10 5v10"/></svg>
+        </button>
+      </div>
+      <div class="canvas-tools">
+        <button id="canvas-menu" class="icon-btn" title="Canvas settings" aria-label="Canvas settings" aria-haspopup="menu">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="undo" title="Undo (⌘Z)">↶ Undo</button>
+      <button id="redo" title="Redo (⇧⌘Z)">↷ Redo</button>
+      <span class="sep"></span>
+      <button id="new-project">New</button>
+      <button id="import-btn">Import…</button>
+      <button id="export">Export</button>
+      <input type="file" id="import" accept=".json,application/json" hidden>
+      <input type="file" id="video-file" accept="video/*" hidden>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel left">
+      <section class="layers">
+        <h2>Layers <button id="add-group" class="mini">+ Group</button></h2>
+        <div id="layer-tree" class="tree"></div>
+      </section>
+      <section class="scenes">
+        <h2>Scenes <button id="save-scene" class="mini" title="Save the current look of all groups as a new scene">+ Scene</button></h2>
+        <div id="scene-list" class="list"></div>
+        <label class="field scene-fade" title="Transition when recalling a scene">
+          <span>Crossfade</span>
+          <select id="scene-fade">
+            <option value="0">Cut</option>
+            <option value="0.5">0.5 s</option>
+            <option value="1">1 s</option>
+            <option value="2">2 s</option>
+            <option value="4">4 s</option>
+            <option value="8">8 s</option>
+          </select>
+        </label>
+      </section>
+    </aside>
+
+    <section id="stage" class="stage">
+      <div id="stage-inner" class="stage-inner">
+        <canvas id="preview"></canvas>
+        <canvas id="overlay"></canvas>
+        <div id="mode-badge" class="badge" hidden></div>
+        <div class="blackout-badge">BLACKOUT</div>
+      </div>
+      <details id="keys-help" class="keys-help">
+        <summary>Keys</summary>
+        <div class="keys-body">
+          <div class="keys-group">
+            <h3>Editing shapes</h3>
+            <dl>
+              <dt>Drag</dt><dd>move corner / shape</dd>
+              <dt>⇧ + drag</dt><dd>fine adjust</dd>
+              <dt>⌘ + drag</dt><dd>move without snapping</dd>
+              <dt>Arrows</dt><dd>nudge 1px (⇧ 10px)</dd>
+              <dt>Tab / ⇧Tab</dt><dd>next / previous corner</dd>
+              <dt>Dbl-click edge</dt><dd>add corner</dd>
+              <dt>⌥ + click</dt><dd>remove corner</dd>
+              <dt>Q / P</dt><dd>add quad / draw polygon</dd>
+              <dt>↩</dt><dd>finish polygon</dd>
+            </dl>
+          </div>
+          <div class="keys-group">
+            <h3>Layers</h3>
+            <dl>
+              <dt>⌘D</dt><dd>duplicate</dd>
+              <dt>⌫</dt><dd>delete</dd>
+              <dt>↩</dt><dd>rename</dd>
+              <dt>⌥⌘] / ⌥⌘[</dt><dd>bring to front / send to back</dd>
+              <dt>Right-click</dt><dd>options menu</dd>
+            </dl>
+          </div>
+          <div class="keys-group">
+            <h3>View</h3>
+            <dl>
+              <dt>Pinch / ⌘ scroll</dt><dd>zoom</dd>
+              <dt>⌘= / ⌘− / ⌘0</dt><dd>zoom in / out / fit</dd>
+              <dt>Scroll / Space drag</dt><dd>pan</dd>
+              <dt>N</dt><dd>show / hide shape names</dd>
+            </dl>
+          </div>
+          <div class="keys-group">
+            <h3>Output</h3>
+            <dl>
+              <dt>C</dt><dd>calibration overlay</dd>
+              <dt>G</dt><dd>test pattern</dd>
+              <dt>B</dt><dd>blackout</dd>
+            </dl>
+          </div>
+          <div class="keys-group">
+            <h3>Show</h3>
+            <dl>
+              <dt>1–9</dt><dd>recall scene</dd>
+              <dt>T</dt><dd>tap tempo (1st tap = beat 1)</dd>
+              <dt>R</dt><dd>downbeat now</dd>
+            </dl>
+          </div>
+          <div class="keys-group">
+            <h3>General</h3>
+            <dl>
+              <dt>⌘Z / ⇧⌘Z</dt><dd>undo / redo</dd>
+              <dt>Esc</dt><dd>deselect / cancel</dd>
+            </dl>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <aside class="panel right">
+      <section>
+        <h2>Output</h2>
+        <button id="open-output" class="primary wide">Open output window</button>
+        <div id="output-status" class="muted small status">Not connected — preview only</div>
+        <label class="check"><input type="checkbox" id="calib"> Calibration overlay <kbd>C</kbd></label>
+        <label class="check"><input type="checkbox" id="test-pattern"> Test pattern <kbd>G</kbd></label>
+        <label class="check"><input type="checkbox" id="blackout"> Blackout <kbd>B</kbd></label>
+        <label class="field"><span>Master</span><input type="range" id="master" min="0" max="1" step="0.01"></label>
+      </section>
+
+      <section>
+        <h2>Tempo</h2>
+        <div class="tempo">
+          <input type="number" id="bpm" min="20" max="300" step="0.1">
+          <span class="muted">BPM</span>
+          <i id="beat-dot" class="beat-dot" title="Beat"></i>
+          <button id="tap">Tap <kbd>T</kbd></button>
+          <button id="resync" title="Set downbeat now (R)">⟲</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Audio</h2>
+        <button id="mic" class="wide">Enable microphone</button>
+        <div class="meter"><div id="meter-fill"></div></div>
+      </section>
+
+      <section>
+        <h2 id="group-title">Group</h2>
+        <div id="group-editor" class="group-editor"></div>
+      </section>
+
+    </aside>
+  </main>
+
+  <script type="module" src="src/editor.js"></script>
+</body>
+</html>
