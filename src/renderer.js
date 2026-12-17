@@ -366,7 +366,7 @@ export class Renderer {
       gl.uniform1f(u.uIndex, groupIndex.get(s.id));
       gl.uniform1f(u.uGroupSize, groupSize.get(s.group));
 
-      const selected = s.id === view.selectedId;
+      const selected = s.id === view.selectedId || !!view.selectedIds?.includes(s.id);
       gl.uniform1i(u.uCalib, view.calib ? (selected ? 2 : 1) : 0);
       gl.uniform1i(u.uSelVert, selected ? view.selectedVertex : -1);
 

@@ -33,7 +33,7 @@ function el(tag, props = {}, ...children) {
 let state = loadProject() || defaultProject();
 let outputSize = { w: 1920, h: 1080 };
 let outputConnected = false;
-const view = { calib: true, testPattern: false, blackout: false, selectedId: null, selectedVertex: -1 };
+const view = { calib: false, testPattern: false, blackout: false, selectedId: null, selectedIds: [], selectedVertex: -1 };
 let selectedGroupId = state.groups[0].id;
 let groupFocused = false; // true when the group itself was clicked (so Delete targets the group)
 let photoSelected = false; // the reference photo row is selected
@@ -113,10 +113,37 @@ function redo() {
 }
 
 const selShape = () => state.shapes.find((s) => s.id === view.selectedId) || null;
+/** All selected shapes (multi-select), in list order. `selectedId` is the primary one. */
+function selShapes() {
+  if (!view.selectedId) return [];
+  const ids = new Set(view.selectedIds.includes(view.selectedId) ? view.selectedIds : [view.selectedId]);
+  return state.shapes.filter((s) => ids.has(s.id));
+}
+
+/** ⇧-click / ⌘-click: add a shape to the selection or remove it. */
+function toggleSelect(id) {
+  const ids = selShapes().map((s) => s.id);
+  const i = ids.indexOf(id);
+  if (i >= 0) ids.splice(i, 1); else ids.push(id);
+  setSelection(ids, i >= 0 ? ids[ids.length - 1] : id);
+}
+
+function setSelection(ids, primary = ids[ids.length - 1]) {
+  view.selectedIds = ids;
+  view.selectedId = primary || null;
+  view.selectedVertex = -1;
+  const s = selShape();
+  if (s) selectedGroupId = s.group;
+  groupFocused = false;
+  photoSelected = false;
+  broadcastView();
+  renderPanels();
+}
 const selGroup = () => state.groups.find((g) => g.id === selectedGroupId) || state.groups[0];
 
 function select(id, vertex = -1) {
   view.selectedId = id;
+  view.selectedIds = id ? [id] : [];
   view.selectedVertex = vertex;
   const s = selShape();
   if (s) selectedGroupId = s.group;
@@ -298,8 +325,36 @@ overlay.addEventListener('pointerdown', (e) => {
     else if (drawPts.length < MAX_VERTS) drawPts.push(p);
     return;
   }
+  // Transform box handles (scale / rotate) come first.
+  const targets = transformTargets();
+  const box = transformBox(targets);
+  const [sx, sy] = evtStage(e);
+  const handle = box && handleAt(box, sx, sy);
+  if (handle) {
+    drag = {
+      kind: handle.kind, corner: handle.corner, box, angle: 0, start: [sx, sy], before: snapshot(), moved: false,
+      orig: new Map(targets.map((t) => [t.id, structuredClone(t.verts)])),
+    };
+    overlay.setPointerCapture(e.pointerId);
+    return;
+  }
   const hit = hitTest(p);
-  if (!hit) { select(null); return; }
+  const multi = selShapes();
+  const moveAll = (ids) => {
+    drag = { kind: 'multi', ids, last: p, before: snapshot(), moved: false,
+      raw: new Map(ids.map((id) => [id, structuredClone(state.shapes.find((x) => x.id === id).verts)])) };
+    overlay.setPointerCapture(e.pointerId);
+  };
+  if (hit && e.shiftKey) { toggleSelect(hit.shape.id); return; }
+  // Dragging a shape of a multi-selection moves them all.
+  if (hit && hit.vertex < 0 && multi.length >= 2 && multi.includes(hit.shape)) { moveAll(multi.map((x) => x.id)); return; }
+  if (!hit) {
+    // Empty space inside the transform box moves its shapes; elsewhere: rubber-band selection.
+    if (box && sx > box.x0 && sx < box.x1 && sy > box.y0 && sy < box.y1) { moveAll(targets.map((t) => t.id)); return; }
+    drag = { kind: 'band', start: p, cur: p, additive: e.shiftKey };
+    overlay.setPointerCapture(e.pointerId);
+    return;
+  }
   if (e.altKey && hit.vertex >= 0) {
     if (hit.shape.verts.length > 3) change(() => hit.shape.verts.splice(hit.vertex, 1));
     select(hit.shape.id, -1);
@@ -318,6 +373,9 @@ overlay.addEventListener('pointermove', (e) => {
   const p = evtNorm(e);
   mouseNorm = p;
   if (!drag) { updateCursor(p); return; }
+  if (drag.kind === 'band') { drag.cur = p; return; }
+  if (drag.kind === 'multi') { dragMulti(e, p); return; }
+  if (drag.kind === 'scale' || drag.kind === 'rotate') { dragTransform(e); return; }
   const s = state.shapes.find((x) => x.id === drag.shapeId);
   if (!s) return;
   const k = e.shiftKey ? 0.2 : 1; // Shift = fine adjustment
@@ -336,10 +394,121 @@ overlay.addEventListener('pointermove', (e) => {
 });
 
 overlay.addEventListener('pointerup', () => {
-  if (drag?.moved) { pushUndo(drag.before); persist(); }
+  if (drag?.kind === 'band') finishBand(drag);
+  else if (drag?.moved) { pushUndo(drag.before); persist(); renderLayers(); }
   drag = null;
   snapMark = null;
 });
+
+// ---- Multi-select and the transform box
+/** Shapes the transform box acts on: a multi-selection, a single shape (not while a corner is
+ *  selected, so corner editing stays uncluttered), or the visible shapes of a selected group. */
+function transformTargets() {
+  if (mode === 'draw') return [];
+  const sel = selShapes();
+  if (sel.length >= 2) return sel;
+  if (sel.length === 1) return view.selectedVertex < 0 ? sel : [];
+  if (groupFocused && !photoSelected) {
+    const g = selGroup();
+    return g && !g.hidden ? state.shapes.filter((s) => s.group === g.id && !s.hidden) : [];
+  }
+  return [];
+}
+
+const BOX_PAD = 10, ROT_OFFSET = 26; // screen px
+
+/** Axis-aligned box around the shapes in stage px (plus padding), with the rotate handle above it. */
+function transformBox(targets) {
+  if (!targets.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const t of targets) for (const v of t.verts) {
+    const [x, y] = toPx(v);
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  const inner = { x0, y0, x1, y1 };
+  return { inner, x0: x0 - BOX_PAD, y0: y0 - BOX_PAD, x1: x1 + BOX_PAD, y1: y1 + BOX_PAD, rot: [(x0 + x1) / 2, y0 - BOX_PAD - ROT_OFFSET] };
+}
+
+const boxCorners = (b) => [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
+
+function handleAt(box, sx, sy) {
+  if (Math.hypot(sx - box.rot[0], sy - box.rot[1]) < 9) return { kind: 'rotate' };
+  const i = boxCorners(box).findIndex(([x, y]) => Math.abs(sx - x) < 8 && Math.abs(sy - y) < 8);
+  return i >= 0 ? { kind: 'scale', corner: i } : null;
+}
+
+function fromPx([x, y]) {
+  const o = outRect();
+  return [(x - o.x) / o.w, (y - o.y) / o.h];
+}
+
+function dragMulti(e, p) {
+  const k = e.shiftKey ? 0.2 : 1;
+  const dx = (p[0] - drag.last[0]) * k, dy = (p[1] - drag.last[1]) * k;
+  drag.last = p;
+  const shapes = drag.ids.map((id) => state.shapes.find((x) => x.id === id)).filter(Boolean);
+  for (const sh of shapes) drag.raw.get(sh.id).forEach((v) => { v[0] = clamp(v[0] + dx, -0.5, 1.5); v[1] = clamp(v[1] + dy, -0.5, 1.5); });
+  const pts = shapes.flatMap((sh) => drag.raw.get(sh.id));
+  const snap = canvasPrefs.snap && !e.metaKey && !e.ctrlKey ? findSnap(new Set(shapes), pts) : null;
+  const off = snap ? snap.offset : [0, 0];
+  for (const sh of shapes) sh.verts = drag.raw.get(sh.id).map(([x, y]) => [x + off[0], y + off[1]]);
+  snapMark = snap ? snap.point : null;
+  drag.moved = true;
+  broadcastState();
+}
+
+/** Scale (corner handles: ⇧ proportional, ⌥ from the center) or rotate (⇧ = 15° steps). */
+function dragTransform(e) {
+  const [mx, my] = evtStage(e);
+  const b = drag.box, inner = b.inner;
+  const cx = (inner.x0 + inner.x1) / 2, cy = (inner.y0 + inner.y1) / 2;
+  let map;
+  if (drag.kind === 'scale') {
+    const corners = boxCorners(b), innerCorners = boxCorners(inner);
+    const [hx, hy] = corners[drag.corner];
+    // Anchor: the opposite corner (or the center with ⌥)
+    const [ax, ay] = e.altKey ? [cx, cy] : corners[(drag.corner + 2) % 4];
+    const [ix, iy] = e.altKey ? [cx, cy] : innerCorners[(drag.corner + 2) % 4];
+    const safe = (v) => (Math.abs(v) < 0.02 ? Math.sign(v || 1) * 0.02 : v);
+    let fx = safe((mx - ax) / (hx - ax || 1)), fy = safe((my - ay) / (hy - ay || 1));
+    if (e.shiftKey) { const f = Math.abs(fx) > Math.abs(fy) ? fx : fy; fx = Math.sign(fx) * Math.abs(f); fy = Math.sign(fy) * Math.abs(f); }
+    map = ([x, y]) => [ix + (x - ix) * fx, iy + (y - iy) * fy];
+  } else {
+    let a = Math.atan2(my - cy, mx - cx) - Math.atan2(drag.start[1] - cy, drag.start[0] - cx);
+    if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12);
+    drag.angle = a;
+    const c = Math.cos(a), sn = Math.sin(a);
+    map = ([x, y]) => [cx + (x - cx) * c - (y - cy) * sn, cy + (x - cx) * sn + (y - cy) * c];
+  }
+  // Transform in screen space (true proportions), then back to output coordinates.
+  for (const [id, verts] of drag.orig) {
+    const sh = state.shapes.find((x) => x.id === id);
+    if (sh) sh.verts = verts.map((v) => fromPx(map(toPx(v))));
+  }
+  drag.moved = true;
+  broadcastState();
+}
+
+/** Rubber band: select the visible shapes it touches (⇧ adds to the selection). */
+function finishBand(band) {
+  const [ax, ay] = toPx(band.start), [bx, by] = toPx(band.cur);
+  if (Math.hypot(bx - ax, by - ay) < 4) { if (!band.additive) select(null); return; } // a click on empty space
+  const r = { x0: Math.min(band.start[0], band.cur[0]), y0: Math.min(band.start[1], band.cur[1]),
+    x1: Math.max(band.start[0], band.cur[0]), y1: Math.max(band.start[1], band.cur[1]) };
+  const hits = frontToBack().filter((sh) => polygonTouchesRect(sh.verts, r)).map((sh) => sh.id);
+  const ids = band.additive ? [...new Set([...selShapes().map((x) => x.id), ...hits])] : hits;
+  if (ids.length) setSelection(ids); else select(null);
+}
+
+function polygonTouchesRect(verts, r) {
+  const inR = ([x, y]) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+  if (verts.some(inR)) return true;
+  const rc = [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]];
+  if (rc.some((c) => pointInPolygon(c, verts))) return true;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const meets = (p1, p2, q1, q2) => cross(p1, p2, q1) * cross(p1, p2, q2) < 0 && cross(q1, q2, p1) * cross(q1, q2, p2) < 0;
+  return verts.some((a, i) => { const b = verts[(i + 1) % verts.length]; return rc.some((c, j) => meets(a, b, c, rc[(j + 1) % 4])); });
+}
 
 // ---- Snapping: within SNAP_PX screen pixels, corners snap to corners of other
 // visible shapes, otherwise to their edges. Works for any zoom level.
@@ -347,8 +516,9 @@ const SNAP_PX = 8;
 let snapMark = null; // snapped-to point, drawn on the overlay while dragging
 
 /** Best snap for a set of moving points → { offset, point } or null. */
-function findSnap(shape, points) {
-  const others = frontToBack().filter((o) => o !== shape);
+function findSnap(exclude, points) {
+  const skip = exclude instanceof Set ? exclude : new Set([exclude]);
+  const others = frontToBack().filter((o) => !skip.has(o));
   let best = null;
   const consider = (p, q, d, corner) => {
     // Corners win over edges when both are in range.
@@ -374,7 +544,7 @@ overlay.addEventListener('contextmenu', (e) => {
   if (mode === 'draw' || align) return;
   const hit = hitTest(evtNorm(e));
   if (!hit) { closeMenu(); return; }
-  select(hit.shape.id);
+  if (!selShapes().includes(hit.shape)) select(hit.shape.id); // keep a multi-selection it belongs to
   openMenu(e.clientX, e.clientY, hit.shape.id);
 });
 
@@ -402,6 +572,9 @@ overlay.addEventListener('dblclick', (e) => {
 function updateCursor(p) {
   if (spaceDown) { overlay.style.cursor = 'grab'; return; }
   if (mode === 'draw') { overlay.style.cursor = 'crosshair'; return; }
+  const box = transformBox(transformTargets());
+  const h = box && handleAt(box, ...toPx(p));
+  if (h) { overlay.style.cursor = h.kind === 'rotate' ? 'grab' : h.corner % 2 === 0 ? 'nwse-resize' : 'nesw-resize'; return; }
   const hit = hitTest(p);
   overlay.style.cursor = !hit ? 'default' : hit.vertex >= 0 ? 'pointer' : 'move';
 }
@@ -491,23 +664,32 @@ function duplicateGroup(g) {
 
 /** Duplicate button / ⌘D: the selected shape, or the group if the group itself is selected. */
 function duplicateSelection() {
-  if (selShape()) duplicateShape();
+  const multi = selShapes();
+  if (multi.length >= 2) {
+    const copies = multi.map((sh) => ({ ...makeShape(shifted(sh.verts, COPY_OFFSET), sh.group, `${sh.name} copy`), hidden: !!sh.hidden }));
+    change((st) => {
+      multi.forEach((sh, i) => st.shapes.splice(st.shapes.indexOf(sh), 0, copies[i])); // each just above its original
+      copySceneShapeLooks(st, multi.map((sh, i) => [sh.id, copies[i].id]));
+    });
+    setSelection(copies.map((c) => c.id));
+  } else if (selShape()) duplicateShape();
   else if (groupFocused) duplicateGroup(selGroup());
 }
 
 function deleteShape() {
-  const s = selShape();
-  if (!s) return;
-  change((st) => { st.shapes = st.shapes.filter((x) => x.id !== s.id); });
+  const ids = new Set(selShapes().map((x) => x.id));
+  if (!ids.size) return;
+  change((st) => { st.shapes = st.shapes.filter((x) => !ids.has(x.id)); });
   select(null);
 }
 
 function nudge(dx, dy) {
   const s = selShape();
-  if (!s) return;
+  const targets = transformTargets();
+  if (!s && !targets.length) return;
   const sx = 1 / outputSize.w, sy = 1 / outputSize.h;
   change(() => {
-    const vs = view.selectedVertex >= 0 ? [s.verts[view.selectedVertex]] : s.verts;
+    const vs = s && view.selectedVertex >= 0 ? [s.verts[view.selectedVertex]] : targets.flatMap((t) => t.verts);
     vs.forEach((v) => { v[0] += dx * sx; v[1] += dy * sy; });
   }, { rebuild: false });
 }
@@ -569,6 +751,8 @@ function deleteGroup(g) {
   if (!selShape()) { view.selectedId = null; view.selectedVertex = -1; broadcastView(); }
   renderPanels();
 }
+
+const multiGroupSelection = () => new Set(selShapes().map((x) => x.group)).size > 1;
 
 /** Delete button / key: the selected shape, or the group if the group itself is selected. */
 function renameSelection() {
@@ -821,14 +1005,15 @@ function closeMenu() {
 
 function selectionMenuItems() {
   const isGroup = !selShape();
+  const many = selShapes().length > 1; // rename and reorder work on one item
   return [
-    { label: 'Duplicate', kbd: '⌘D', action: duplicateSelection },
-    { label: 'Rename', kbd: '↩', action: renameSelection },
+    { label: many ? `Duplicate ${selShapes().length} shapes` : 'Duplicate', kbd: '⌘D', action: duplicateSelection },
+    { label: 'Rename', kbd: '↩', action: renameSelection, disabled: many },
     'sep',
-    { label: 'Bring to Front', kbd: '⌥⌘]', action: () => reorderSelection('front'), disabled: selectionAt('front') },
-    { label: 'Send to Back', kbd: '⌥⌘[', action: () => reorderSelection('back'), disabled: selectionAt('back') },
+    { label: 'Bring to Front', kbd: '⌥⌘]', action: () => reorderSelection('front'), disabled: many || selectionAt('front') },
+    { label: 'Send to Back', kbd: '⌥⌘[', action: () => reorderSelection('back'), disabled: many || selectionAt('back') },
     'sep',
-    { label: 'Delete', kbd: '⌫', danger: true, action: deleteSelection, disabled: isGroup && state.groups.length < 2 },
+    { label: many ? `Delete ${selShapes().length} shapes` : 'Delete', kbd: '⌫', danger: true, action: deleteSelection, disabled: isGroup && state.groups.length < 2 },
   ];
 }
 
@@ -908,12 +1093,17 @@ function folderIcon(open) {
 }
 
 function shapeRow(s, g) {
+  // The row's menu acts on the whole selection when the row is part of it.
+  const selectForMenu = () => { if (!selectedSet.has(s.id)) select(s.id); };
   const row = el('div', {
-    class: `tree-row shape-row${s.id === view.selectedId ? ' selected' : ''}${s.hidden || g.hidden ? ' is-hidden' : ''}`,
+    class: `tree-row shape-row${selectedSet.has(s.id) ? ' selected' : ''}${s.hidden || g.hidden ? ' is-hidden' : ''}`,
     draggable: true,
     'data-shape-id': s.id,
-    onclick: () => { if (view.selectedId !== s.id) select(s.id); },
-    oncontextmenu: rowContextMenu(s.id, () => select(s.id)),
+    onclick: (e) => {
+      if (e.shiftKey || e.metaKey) toggleSelect(s.id);
+      else if (view.selectedId !== s.id || view.selectedIds.length > 1) select(s.id);
+    },
+    oncontextmenu: rowContextMenu(s.id, selectForMenu),
     ondragstart: (e) => {
       e.stopPropagation();
       draggingShapeId = s.id;
@@ -925,7 +1115,7 @@ function shapeRow(s, g) {
   },
   el('span', { class: 'shape-icon' }, s.verts.length === 4 ? '▱' : s.verts.length === 3 ? '△' : s.verts.length > 12 ? '◯' : '⬠'),
   el('span', { class: 'name' }, s.name),
-  moreButton(s.id, () => select(s.id)),
+  moreButton(s.id, selectForMenu),
   eyeButton(s, 'shape'),
   );
   return dropTarget(row, {
@@ -937,9 +1127,11 @@ function shapeRow(s, g) {
   });
 }
 
+let selectedSet = new Set();
 function renderLayers() {
   const tree = $('#layer-tree');
   const sel = selShape();
+  selectedSet = new Set(selShapes().map((x) => x.id));
   const nodes = [];
   for (const g of state.groups) {
     const shapes = state.shapes.filter((s) => s.group === g.id);
@@ -994,7 +1186,7 @@ function renderLayers() {
   const showProps = !!sel || groupFocused;
   $('#group-title').replaceChildren(...(photoSelected && state.refPhoto
     ? ['Properties for ', el('span', { class: 'title-name' }, 'Reference photo')]
-    : showProps
+    : showProps && !multiGroupSelection()
       ? ['Properties for ', el('span', { class: 'title-name' }, g.name)]
       : ['Properties']));
 }
@@ -1109,6 +1301,11 @@ function renderGroupEditor() {
   const g = selGroup();
   const box = $('#group-editor');
   if (photoSelected && state.refPhoto) { renderPhotoEditor(box); return; }
+  if (multiGroupSelection()) {
+    const n = selShapes().length, groups = new Set(selShapes().map((x) => x.group)).size;
+    box.replaceChildren(el('div', { class: 'muted small' }, `${n} shapes in ${groups} groups selected. Effects are set per group: select shapes of one group, or the group itself, to edit them.`));
+    return;
+  }
   if (!g || (!selShape() && !groupFocused)) {
     box.replaceChildren(el('div', { class: 'muted small' }, 'Select a group or shape to edit its properties.'));
     return;
@@ -1382,6 +1579,7 @@ window.addEventListener('keydown', (e) => {
   if (mod && (k === '=' || k === '+')) { e.preventDefault(); zoomBy(1.5); return; }
   if (mod && (k === '-' || k === '_')) { e.preventDefault(); zoomBy(1 / 1.5); return; }
   if (mod && k === '0') { e.preventDefault(); zoomFit(); return; }
+  if (mod && k.toLowerCase() === 'a') { e.preventDefault(); setSelection(frontToBack().map((x) => x.id)); return; }
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (menuEl && k === 'Escape') { closeMenu(); return; }
@@ -1752,9 +1950,12 @@ function drawOverlay() {
   const visible = frontToBack();
   const list = visible.slice().reverse();
   const selected = selShape();
-  if (selected) { const i = list.indexOf(selected); if (i >= 0) list.splice(i, 1); list.push(selected); }
+  const selSet = new Set(selShapes());
+  const single = selSet.size === 1;
+  for (const s of selSet) { const i = list.indexOf(s); if (i >= 0) list.splice(i, 1); list.push(s); }
+  if (selected && !list.includes(selected)) list.push(selected);
   for (const s of list) {
-    const sel = s === selected;
+    const sel = selSet.has(s);
     const hidden = !visible.includes(s);
     path(s.verts);
     ctx.lineWidth = (sel ? 2 : 1) * dpr;
@@ -1765,7 +1966,7 @@ function drawOverlay() {
     const [cx, cy] = centroid(s.verts);
     ctx.fillStyle = sel ? '#ffd21f' : 'rgba(255,255,255,0.55)';
     if (canvasPrefs.names) ctx.fillText(s.name, X(cx), Y(cy));
-    if (sel) {
+    if (sel && single) {
       s.verts.forEach(([x, y], i) => {
         const r = (i === view.selectedVertex ? 6 : 4.5) * dpr;
         ctx.fillStyle = i === view.selectedVertex ? '#ffd21f' : '#111';
@@ -1796,6 +1997,42 @@ function drawOverlay() {
       ctx.arc(X(x), Y(y), (i === 0 ? 6 : 3.5) * dpr, 0, Math.PI * 2);
       ctx.fill();
     });
+  }
+  // Transform box (scale corners + rotate handle)
+  const targets = drag?.kind === 'vertex' || drag?.kind === 'band' ? [] : transformTargets();
+  const box = transformBox(targets);
+  if (box) {
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    if (drag?.kind === 'rotate') { // show the box turning with the shapes
+      const cx = (drag.box.inner.x0 + drag.box.inner.x1) / 2, cy = (drag.box.inner.y0 + drag.box.inner.y1) / 2;
+      ctx.translate(cx, cy); ctx.rotate(drag.angle); ctx.translate(-cx, -cy);
+      Object.assign(box, { x0: drag.box.x0, y0: drag.box.y0, x1: drag.box.x1, y1: drag.box.y1, rot: drag.box.rot });
+    }
+    ctx.strokeStyle = 'rgba(255, 210, 31, 0.75)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+    ctx.beginPath();
+    ctx.moveTo(box.rot[0], box.y0); ctx.lineTo(box.rot[0], box.rot[1] + 6);
+    ctx.stroke();
+    ctx.fillStyle = '#16181d';
+    ctx.strokeStyle = '#ffd21f';
+    ctx.lineWidth = 1.5;
+    for (const [x, y] of boxCorners(box)) { ctx.fillRect(x - 4, y - 4, 8, 8); ctx.strokeRect(x - 4, y - 4, 8, 8); }
+    ctx.beginPath();
+    ctx.arc(box.rot[0], box.rot[1], 6, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  if (drag?.kind === 'band') {
+    const [ax, ay] = toPx(drag.start), [bx, by] = toPx(drag.cur);
+    ctx.fillStyle = 'rgba(255, 210, 31, 0.07)';
+    ctx.strokeStyle = 'rgba(255, 210, 31, 0.7)';
+    ctx.lineWidth = dpr;
+    ctx.setLineDash([4 * dpr, 3 * dpr]);
+    ctx.fillRect(Math.min(ax, bx) * dpr, Math.min(ay, by) * dpr, Math.abs(bx - ax) * dpr, Math.abs(by - ay) * dpr);
+    ctx.strokeRect(Math.min(ax, bx) * dpr, Math.min(ay, by) * dpr, Math.abs(bx - ax) * dpr, Math.abs(by - ay) * dpr);
+    ctx.setLineDash([]);
   }
   if (snapMark) {
     ctx.beginPath();

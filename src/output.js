@@ -12,7 +12,7 @@ const renderer = new Renderer(canvas);
 const media = new MediaManager();
 
 let project = loadProject(); // show the last saved project even before the editor answers
-let view = { calib: true, testPattern: false, blackout: false, selectedId: null, selectedVertex: -1 };
+let view = { calib: false, testPattern: false, blackout: false, selectedId: null, selectedVertex: -1 };
 const pattern = document.getElementById('pattern');
 const pctx = pattern.getContext('2d');
 let energy = 0;
