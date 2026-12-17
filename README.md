@@ -17,7 +17,7 @@ Use Chrome: it supports placing the output window on a second screen (Window Man
 3. Use the **Test pattern** (key G) to aim and focus the projector. Then, with **Calibration** on (key C), add shapes and drag their corners until they line up with the real surfaces. Corners snap to other shapes' corners and edges (hold ⌘ to place freely). Zoom in for fine work (pinch, ⌘ scroll, or the zoom controls); shift-drag, arrow keys and Tab help with fine alignment.
 4. Organize shapes in the **Layers** tree (groups with their shapes underneath; drag to regroup or reorder, eye icon to hide). Put shapes into **groups** and give each group an effect, two colors, a speed, a brightness, audio reactivity and a line width.
    - **Video**: choose the *Video* effect, then a source: a video file, or a camera / capture device (webcam, HDMI capture card, iPhone Continuity Camera, or a virtual camera such as OBS Virtual Camera to bring in any app or screen). *Fit* chooses crop / letterbox / stretch; *Mapping* plays the video per shape (with perspective) or once across the whole group.
-5. Turn calibration off, set the tempo (type a BPM, or tap **T**, with **R** to set the downbeat), and optionally enable the microphone.
+5. Turn calibration off, set the tempo (type a BPM, or tap **T** starting on the one; press **R** on the one to set the downbeat, which also corrects tempo drift), and optionally enable the microphone.
 6. Save **scenes** (a snapshot of every group's look and of which shapes are shown) and recall them with keys 1–9. Scene changes crossfade; set the time (or Cut) at the bottom of the Scenes panel.
 7. The project autosaves to localStorage. Use **Export** to save it as a JSON file.
 

@@ -636,8 +636,22 @@ function tap() {
   flash($('#tap'));
 }
 
+/**
+ * Downbeat (R): beat 1 is now. When the press lands close to a downbeat the clock expected,
+ * at least 4 bars after the last R / tap, the difference also corrects the tempo (drift fix).
+ */
 function resync() {
-  change((s) => { s.tempo = { ...s.tempo, origin: now() }; }, { history: false, rebuild: false });
+  const t = now();
+  const { bpm, origin } = state.tempo;
+  const beats = beatsAt(state.tempo, t);
+  const expected = Math.round(beats / 4) * 4;           // nearest downbeat the clock expected
+  let next = bpm;
+  if (expected >= 16 && Math.abs(beats - expected) <= 0.5) {
+    const corrected = (expected * 60000) / (t - origin);  // tempo that puts that downbeat exactly here
+    if (Math.abs(corrected / bpm - 1) < 0.05) next = Math.round(corrected * 10) / 10;
+  }
+  change((s) => { s.tempo = { bpm: next, origin: t }; }, { history: false, rebuild: false });
+  $('#bpm').value = state.tempo.bpm;
   flash($('#resync'));
 }
 
