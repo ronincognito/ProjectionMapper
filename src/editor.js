@@ -2,15 +2,16 @@
 // It is the single source of truth and pushes state to the output window.
 import { Renderer } from './renderer.js';
 import { EFFECTS, MAX_VERTS } from './shaders.js';
-import { pointInPolygon, closestOnSegment, centroid } from './geometry.js';
+import { pointInPolygon, closestOnSegment, centroid, squareToQuad } from './geometry.js';
+import { decodePhoto, detectCorners } from './photo.js';
 import { drawTestPattern } from './testpattern.js';
 import { now, beatsAt, retime } from './clock.js';
 import { AudioInput } from './audio.js';
 import { channel } from './sync.js';
-import { MediaManager, putFile, cleanupFiles, listCameras, requestCameraAccess } from './media.js';
+import { MediaManager, putFile, getFile, cleanupFiles, listCameras, requestCameraAccess } from './media.js';
 import {
   defaultProject, normalizeProject, loadProject, saveProject,
-  makeGroup, makeShape, quadAt, newId, SPEEDS, LOOK_KEYS,
+  makeGroup, makeShape, quadAt, newId, SPEEDS, LOOK_KEYS, PHOTO_DEFAULTS,
 } from './project.js';
 
 const $ = (s) => document.querySelector(s);
@@ -35,6 +36,7 @@ let outputConnected = false;
 const view = { calib: true, testPattern: false, blackout: false, selectedId: null, selectedVertex: -1 };
 let selectedGroupId = state.groups[0].id;
 let groupFocused = false; // true when the group itself was clicked (so Delete targets the group)
+let photoSelected = false; // the reference photo row is selected
 let activeSceneDirty = false; // live look differs from the active scene
 
 // The active scene (last recalled / saved / updated) lives in the project state,
@@ -119,6 +121,7 @@ function select(id, vertex = -1) {
   const s = selShape();
   if (s) selectedGroupId = s.group;
   groupFocused = false;
+  photoSelected = false;
   broadcastView();
   renderPanels();
 }
@@ -164,7 +167,8 @@ try { Object.assign(canvasPrefs, JSON.parse(localStorage.getItem('projection-map
 function layoutStage() {
   const r = stage.getBoundingClientRect();
   const aw = Math.max(r.width - 48, 10), ah = Math.max(r.height - 48, 10);
-  const ar = outputSize.w / outputSize.h;
+  // While aligning the reference photo, the stage shows the photo instead of the output area.
+  const ar = align ? align.bitmap.width / align.bitmap.height : outputSize.w / outputSize.h;
   let w = aw, h = aw / ar;
   if (h > ah) { h = ah; w = ah * ar; }
   Object.assign(fit, { W: r.width, H: r.height, w, h });
@@ -287,7 +291,7 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 overlay.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || panDrag) return;
+  if (e.button !== 0 || panDrag || align) return;
   const p = evtNorm(e);
   if (mode === 'draw') {
     if (drawPts.length >= 3 && pxDist(p, drawPts[0]) < 12) finishPolygon();
@@ -310,6 +314,7 @@ overlay.addEventListener('pointerdown', (e) => {
 });
 
 overlay.addEventListener('pointermove', (e) => {
+  if (align) return;
   const p = evtNorm(e);
   mouseNorm = p;
   if (!drag) { updateCursor(p); return; }
@@ -366,7 +371,7 @@ overlay.addEventListener('pointerleave', () => { mouseNorm = null; });
 
 overlay.addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (mode === 'draw') return;
+  if (mode === 'draw' || align) return;
   const hit = hitTest(evtNorm(e));
   if (!hit) { closeMenu(); return; }
   select(hit.shape.id);
@@ -374,6 +379,7 @@ overlay.addEventListener('contextmenu', (e) => {
 });
 
 overlay.addEventListener('dblclick', (e) => {
+  if (align) return;
   if (mode === 'draw') { finishPolygon(); return; }
   const s = selShape();
   if (!s || s.verts.length >= MAX_VERTS) return;
@@ -543,6 +549,7 @@ function moveGroup(id, targetId, after) {
 function selectGroup(gid) {
   selectedGroupId = gid;
   groupFocused = true;
+  photoSelected = false;
   view.selectedId = null;
   view.selectedVertex = -1;
   broadcastView();
@@ -600,7 +607,8 @@ function reorderSelection(end) {
 }
 
 function deleteSelection() {
-  if (selShape()) deleteShape();
+  if (photoSelected) removePhoto();
+  else if (selShape()) deleteShape();
   else if (groupFocused) deleteGroup(selGroup());
 }
 
@@ -842,7 +850,7 @@ function openMenu(x, y, forId, items = selectionMenuItems()) {
   const r = menuEl.getBoundingClientRect();
   menuEl.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 4))}px`;
   menuEl.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 4))}px`;
-  document.querySelector(`[data-shape-id="${forId}"] .more, [data-group-id="${forId}"] .more, [data-scene-id="${forId}"] .more`)?.classList.add('open');
+  document.querySelector(`[data-shape-id="${forId}"] .more, [data-group-id="${forId}"] .more, [data-scene-id="${forId}"] .more, [data-photo-id="${forId}"] .more`)?.classList.add('open');
 }
 
 // Close on any click outside the menu (the "…" buttons toggle it themselves).
@@ -980,12 +988,15 @@ function renderLayers() {
       }
     }
   }
+  if (state.refPhoto) nodes.push(photoRow(state.refPhoto)); // at the bottom: behind everything
   tree.replaceChildren(...nodes);
   const g = selGroup();
   const showProps = !!sel || groupFocused;
-  $('#group-title').replaceChildren(...(showProps
-    ? ['Properties for ', el('span', { class: 'title-name' }, g.name)]
-    : ['Properties']));
+  $('#group-title').replaceChildren(...(photoSelected && state.refPhoto
+    ? ['Properties for ', el('span', { class: 'title-name' }, 'Reference photo')]
+    : showProps
+      ? ['Properties for ', el('span', { class: 'title-name' }, g.name)]
+      : ['Properties']));
 }
 
 // Rename via one delegated handler (rows are rebuilt on click, so per-row dblclick is unreliable).
@@ -1097,6 +1108,7 @@ function updateMediaStatus() {
 function renderGroupEditor() {
   const g = selGroup();
   const box = $('#group-editor');
+  if (photoSelected && state.refPhoto) { renderPhotoEditor(box); return; }
   if (!g || (!selShape() && !groupFocused)) {
     box.replaceChildren(el('div', { class: 'muted small' }, 'Select a group or shape to edit its properties.'));
     return;
@@ -1352,6 +1364,13 @@ window.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key;
+  if (align) {
+    // Aligning the reference photo: Enter = Done, Esc = Cancel; only panning and zoom otherwise.
+    if (k === 'Enter') { e.preventDefault(); finishAlign(true); return; }
+    if (k === 'Escape') { finishAlign(false); return; }
+    const zoomKey = mod && ['=', '+', '-', '_', '0'].includes(k);
+    if (k !== ' ' && !zoomKey) return;
+  }
   if (k === ' ') {
     e.preventDefault(); // no page scroll / button click: Space is "hold to pan"
     if (!spaceDown) { spaceDown = true; if (!panDrag) overlay.style.cursor = 'grab'; }
@@ -1419,6 +1438,8 @@ const canvasMenuItems = () => [
   { label: 'Snap to corners and edges', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
   'sep',
   { label: 'Auto-update scenes', checked: canvasPrefs.autoScenes, action: () => setCanvasPref('autoScenes', !canvasPrefs.autoScenes) },
+  'sep',
+  { label: state.refPhoto ? 'Replace reference photo…' : 'Load reference photo…', action: pickPhoto },
 ];
 const canvasBtn = $('#canvas-menu');
 canvasBtn.onclick = () => {
@@ -1433,8 +1454,259 @@ $('#zoom-out').onclick = () => zoomBy(1 / 1.5);
 $('#zoom-label').onclick = zoomFit;
 updateZoomLabel();
 
+// ---------------------------------------------------------------- reference photo
+// A photo of the projected test pattern, warped into output space and shown behind the
+// shapes for tracing (editor only). Loaded from the settings menu or by dropping it on the stage.
+const PHOTO_DIM = 0.3;       // effects strength over the photo
+let photoBitmap = null;      // decoded photo for state.refPhoto
+let photoBitmapId = null;
+let photoLoadingId = null;
+let align = null;            // alignment mode: { id, name, bitmap, corners, isNew, view }
+
+/** Keep the decoded photo (and its texture) in step with state.refPhoto (also after undo). */
+function syncPhoto() {
+  const id = state.refPhoto?.id || null;
+  if (id === photoBitmapId || id === photoLoadingId) return;
+  if (!id) { photoBitmap = null; photoBitmapId = null; renderer?.setPhoto(null); return; }
+  photoLoadingId = id;
+  getFile(id).then((blob) => (blob ? decodePhoto(blob) : null)).then((bmp) => {
+    if (photoLoadingId !== id) return;
+    photoLoadingId = null;
+    photoBitmap = bmp;
+    photoBitmapId = id;
+    renderer?.setPhoto(bmp);
+  }).catch(() => { photoLoadingId = null; photoBitmapId = id; photoBitmap = null; });
+}
+
+function pickPhoto() { $('#photo-file').click(); }
+$('#photo-file').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) loadPhotoFile(file);
+});
+
+// Drop a photo on the stage.
+stage.addEventListener('dragover', (e) => {
+  if (![...e.dataTransfer.types].includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+stage.addEventListener('drop', (e) => {
+  const file = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith('image/'));
+  if (!file) return;
+  e.preventDefault();
+  loadPhotoFile(file);
+});
+
+async function loadPhotoFile(file) {
+  let bitmap;
+  try {
+    bitmap = await decodePhoto(file);
+  } catch {
+    alert(`"${file.name}" can't be read by the browser. Use a JPEG or PNG (iPhone HEIC photos: export or share them as JPEG).`);
+    return;
+  }
+  const id = newId('p');
+  try {
+    await putFile(id, file);
+  } catch (err) {
+    alert(`Could not store the photo: ${err.message}`);
+    return;
+  }
+  const found = detectCorners(bitmap);
+  startAlign({ id, name: file.name, bitmap, corners: found || [[0, 0], [1, 0], [1, 1], [0, 1]], isNew: true, found: !!found });
+}
+
+function startAlign(a) {
+  closeMenu();
+  setMode('select');
+  align = { ...a, view: { zoom, panX, panY } };
+  zoom = 1; panX = panY = 0;
+  layoutStage();
+  updateZoomLabel();
+  $('#preview').style.visibility = 'hidden';
+  $('#align-text').textContent = a.found === false
+    ? 'No test pattern found: drag the four corners onto the corners of the projected image.'
+    : 'Check the four corners: each should sit on a corner of the projected test pattern.';
+  $('#align-bar').hidden = false;
+}
+
+function realignPhoto() {
+  const ph = state.refPhoto;
+  if (!ph || !photoBitmap || photoBitmapId !== ph.id) return;
+  startAlign({ id: ph.id, name: ph.name, bitmap: photoBitmap, corners: structuredClone(ph.corners), isNew: false });
+}
+
+function finishAlign(apply) {
+  const a = align;
+  if (!a) return;
+  align = null;
+  ({ zoom, panX, panY } = a.view);
+  layoutStage();
+  updateZoomLabel();
+  $('#preview').style.visibility = '';
+  $('#align-bar').hidden = true;
+  if (!apply) { if (a.isNew) a.bitmap.close?.(); return; }
+  if (a.isNew) {
+    photoBitmap = a.bitmap; // already decoded
+    photoBitmapId = a.id;
+    renderer?.setPhoto(a.bitmap);
+  }
+  change((st) => {
+    st.refPhoto = a.isNew
+      ? { ...PHOTO_DEFAULTS, ...(st.refPhoto ? { opacity: st.refPhoto.opacity, gray: st.refPhoto.gray } : {}), id: a.id, name: a.name, corners: a.corners }
+      : { ...st.refPhoto, corners: a.corners };
+  });
+  photoSelected = true;
+  groupFocused = false;
+  view.selectedId = null;
+  renderPanels();
+}
+$('#align-done').onclick = () => finishAlign(true);
+$('#align-cancel').onclick = () => finishAlign(false);
+
+function removePhoto() {
+  if (!state.refPhoto) return;
+  change((st) => { st.refPhoto = null; }, { rebuild: false });
+  photoSelected = false;
+  renderPanels();
+}
+
+function selectPhoto() {
+  photoSelected = true;
+  groupFocused = false;
+  view.selectedId = null;
+  view.selectedVertex = -1;
+  broadcastView();
+  renderPanels();
+}
+
+const photoMenuItems = () => [
+  { label: 'Re-align corners', action: realignPhoto },
+  { label: 'Replace photo…', action: pickPhoto },
+  'sep',
+  { label: 'Remove', kbd: '⌫', danger: true, action: removePhoto },
+];
+
+const PHOTO_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><circle cx="5.5" cy="6" r="1.3"/><path d="M1.5 11.5l4-3.5 3 2.5 2.5-2 3.5 3"/></svg>';
+
+function photoRow(ph) {
+  const icon = el('span', { class: 'folder-icon' });
+  icon.innerHTML = PHOTO_ICON;
+  return el('div', {
+    class: `tree-row group-row photo-row${photoSelected ? ' selected' : ''}${ph.hidden ? ' is-hidden' : ''}`,
+    'data-photo-id': 'photo',
+    title: `${ph.name} · tracing reference, not projected`,
+    onclick: () => { if (!photoSelected) selectPhoto(); },
+    oncontextmenu: rowContextMenu('photo', selectPhoto, photoMenuItems),
+  },
+  el('span', { class: 'twisty-space' }),
+  icon,
+  el('span', { class: 'name' }, 'Reference photo'),
+  moreButton('photo', selectPhoto, photoMenuItems),
+  eyeButton(ph, 'photo'),
+  );
+}
+
+function renderPhotoEditor(box) {
+  const ph = state.refPhoto;
+  const out = el('output', {}, `${Math.round(ph.opacity * 100)}%`);
+  const opacity = liveField(el('input', { type: 'range', min: 0.1, max: 1, step: 0.01, value: ph.opacity }), (i) => {
+    ph.opacity = +i.value;
+    out.value = `${Math.round(ph.opacity * 100)}%`;
+  });
+  const gray = el('input', { type: 'checkbox', checked: ph.gray });
+  gray.addEventListener('change', () => change(() => { ph.gray = gray.checked; }));
+  box.replaceChildren(
+    el('div', { class: 'muted small photo-name' }, ph.name),
+    field('Opacity', opacity, out),
+    el('label', { class: 'check' }, gray, ' Grayscale'),
+    el('div', { class: 'muted small' }, `Shown in the editor only, never projected. Effects are dimmed while the photo is visible.`),
+    el('div', { class: 'row-actions' },
+      el('button', { onclick: realignPhoto }, 'Re-align corners'),
+      el('button', { onclick: pickPhoto }, 'Replace…')),
+    el('div', { class: 'row-actions' }, el('button', { class: 'danger', onclick: removePhoto }, 'Remove photo')),
+  );
+  box.querySelectorAll('input[type="range"]').forEach(syncRange);
+}
+
+// Alignment view: the photo itself, with the four output corners as handles.
+let alignDrag = -1;
+overlay.addEventListener('pointerdown', (e) => {
+  if (!align || panDrag || e.button !== 0) return;
+  e.stopImmediatePropagation();
+  const [sx, sy] = evtStage(e);
+  let best = -1, bestD = 16;
+  align.corners.forEach((c, i) => {
+    const [px, py] = toPx(c);
+    const d = Math.hypot(px - sx, py - sy);
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  alignDrag = best;
+  if (best >= 0) overlay.setPointerCapture(e.pointerId);
+}, true);
+overlay.addEventListener('pointermove', (e) => {
+  if (!align) return;
+  mouseNorm = evtNorm(e);
+  if (alignDrag < 0) {
+    if (!panDrag) {
+      const [sx, sy] = evtStage(e);
+      const near = align.corners.some((c) => { const [px, py] = toPx(c); return Math.hypot(px - sx, py - sy) < 16; });
+      overlay.style.cursor = spaceDown ? 'grab' : near ? 'move' : 'default';
+    }
+    return;
+  }
+  const p = evtNorm(e);
+  align.corners[alignDrag] = [clamp(p[0], -0.25, 1.25), clamp(p[1], -0.25, 1.25)];
+});
+overlay.addEventListener('pointerup', () => { alignDrag = -1; });
+
+function drawAlignOverlay() {
+  const W = overlay.width, H = overlay.height;
+  const dpr = W / (stageRect().width || 1);
+  const o = outRect();
+  const X = (x) => (o.x + x * o.w) * dpr, Y = (y) => (o.y + y * o.h) * dpr;
+  ctx.clearRect(0, 0, W, H);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(align.bitmap, X(0), Y(0), o.w * dpr, o.h * dpr);
+  // The output's outline as it will be mapped
+  ctx.beginPath();
+  align.corners.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
+  ctx.closePath();
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+  ctx.setLineDash([6 * dpr, 4 * dpr]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const labels = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
+  ctx.font = `600 ${11 * dpr}px system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  align.corners.forEach(([x, y], i) => {
+    const cx = X(x), cy = Y(y);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9 * dpr, 0, Math.PI * 2);
+    ctx.lineWidth = 2 * dpr;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.stroke();
+    ctx.beginPath(); // crosshair for precise placement
+    ctx.moveTo(cx - 5 * dpr, cy); ctx.lineTo(cx + 5 * dpr, cy);
+    ctx.moveTo(cx, cy - 5 * dpr); ctx.lineTo(cx, cy + 5 * dpr);
+    ctx.lineWidth = 1 * dpr;
+    ctx.stroke();
+    const left = i === 0 || i === 3, top = i < 2;
+    ctx.textAlign = left ? 'left' : 'right';
+    const tx = cx + (left ? 14 : -14) * dpr, ty = cy + (top ? 18 : -18) * dpr;
+    const tw = ctx.measureText(labels[i]).width;
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.fillRect(left ? tx - 4 * dpr : tx - tw - 4 * dpr, ty - 9 * dpr, tw + 8 * dpr, 18 * dpr);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillText(labels[i], tx, ty);
+  });
+}
+
 // ---------------------------------------------------------------- frame loop
 function drawOverlay() {
+  if (align) { drawAlignOverlay(); return; }
   const W = overlay.width, H = overlay.height;
   const dpr = W / (stageRect().width || 1);
   const o = outRect();
@@ -1533,7 +1805,16 @@ function frame() {
   if (mic.active) channel.send('audio', { energy });
 
   media.sync(state);
-  renderer?.render(state, { beats, audio: energy }, { ...view, calib: false, blackout: false }, media, outRect());
+  syncPhoto();
+  const ph = state.refPhoto;
+  const showPhoto = !!(ph && !ph.hidden && photoBitmap && photoBitmapId === ph.id);
+  if (!align) {
+    renderer?.render(state, { beats, audio: energy }, {
+      ...view, calib: false, blackout: false,
+      photo: showPhoto ? { H: squareToQuad(ph.corners), opacity: ph.opacity, gray: ph.gray } : null,
+      dim: showPhoto ? PHOTO_DIM : 1,
+    }, media, outRect());
+  }
   updateMediaStatus();
   if (++frameCount % 10 === 0) checkSceneDirty();
   drawOverlay();

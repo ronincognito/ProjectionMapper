@@ -248,6 +248,18 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 /* The canvases fill the whole stage; the output area inside it is drawn by the renderer (zoom/pan). */
 .stage-inner { position: absolute; inset: 0; overflow: hidden; }
 .stage-inner canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.twisty-space { width: 18px; flex: none; }
+.photo-name { margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-actions button.danger { color: #fca5a5; }
+.row-actions button.danger:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+.align-bar {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3;
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; max-width: calc(100% - 24px);
+  background: rgba(22, 24, 29, .94); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0008;
+}
+.align-bar[hidden] { display: none; }
+.align-msg { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.align-tip { color: var(--muted); font-size: 11px; }
 .badge {
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%); white-space: nowrap;
   background: #14532dee; color: #d1fae5; padding: 4px 10px; border-radius: 6px; font-size: 12px; pointer-events: none;

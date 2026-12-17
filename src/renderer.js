@@ -4,6 +4,30 @@ import { shapeInvH, bbox } from './geometry.js';
 import { now } from './clock.js';
 import { fadeFrom } from './project.js';
 
+// Reference photo (editor only): the photo warped into output space, behind the shapes.
+// uH maps output coordinates (0..1) to photo coordinates (0..1).
+const PHOTO_VERT = `#version 300 es
+in vec2 aPos;
+uniform vec4 uView;
+out vec2 vUv;
+void main() { vUv = aPos; gl_Position = vec4(aPos * uView.xy + uView.zw, 0.0, 1.0); }`;
+const PHOTO_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uPhoto;
+uniform mat3 uH;
+uniform float uOpacity;
+uniform bool uGray;
+out vec4 outColor;
+void main() {
+  vec3 p = uH * vec3(vUv, 1.0);
+  vec2 q = p.xy / p.z;
+  if (p.z <= 0.0 || q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) discard;
+  vec3 c = texture(uPhoto, q).rgb;
+  if (uGray) c = vec3(dot(c, vec3(0.299, 0.587, 0.114)));
+  outColor = vec4(c * uOpacity, 1.0);
+}`;
+
 // Crossfade: the outgoing scene, drawn to a texture, on top of the new one with alpha 1 → 0.
 const COMPOSITE_VERT = `#version 300 es
 in vec2 aPos;
@@ -31,7 +55,7 @@ function pixelAspect(verts, W, H) {
 const UNIFORMS = [
   'uBBox', 'uRes', 'uVerts', 'uCount', 'uInvH', 'uPerim', 'uBeats', 'uAudio', 'uMaster',
   'uEffect', 'uColA', 'uColB', 'uSpeed', 'uIntensity', 'uAudioAmt', 'uBorder', 'uSeed',
-  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uView',
+  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uView', 'uDim',
 ];
 
 const FIT_INDEX = { stretch: 0, cover: 1, contain: 2 };
@@ -98,6 +122,29 @@ export class Renderer {
     gl.uniform1i(gl.getUniformLocation(this.comp, 'uTex'), 1);
     gl.useProgram(this.prog);
     this.fbo = null; // { fb, tex, w, h }, created on the first crossfade
+    this.photoProg = link(gl, PHOTO_VERT, PHOTO_FRAG);
+    this.pu = {};
+    for (const n of ['uView', 'uPhoto', 'uH', 'uOpacity', 'uGray']) this.pu[n] = gl.getUniformLocation(this.photoProg, n);
+    gl.useProgram(this.photoProg);
+    gl.uniform1i(this.pu.uPhoto, 2); // texture unit 2
+    gl.useProgram(this.prog);
+    this.photoTex = null;
+  }
+
+  /** Upload the reference photo (ImageBitmap), or remove it (null). */
+  setPhoto(bitmap) {
+    const { gl } = this;
+    if (this.photoTex) { gl.deleteTexture(this.photoTex); this.photoTex = null; }
+    if (!bitmap) return;
+    this.photoTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.photoTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   /** Offscreen target the size of the canvas (for the outgoing scene during a crossfade). */
@@ -212,13 +259,26 @@ export class Renderer {
   drawProject(project, frame, view, media, W, H, R) {
     const { gl, u } = this;
     const rw = Math.max(R.w, 1), rh = Math.max(R.h, 1);
+    const viewXf = [(2 * rw) / W, (-2 * rh) / H, (2 * R.x) / W - 1, 1 - (2 * R.y) / H];
+    // Reference photo first (editor only), so the shapes are drawn over it.
+    if (view.photo && this.photoTex) {
+      gl.useProgram(this.photoProg);
+      gl.bindVertexArray(this.vao);
+      gl.disable(gl.BLEND);
+      gl.uniform4f(this.pu.uView, ...viewXf);
+      gl.uniformMatrix3fv(this.pu.uH, true, view.photo.H);
+      gl.uniform1f(this.pu.uOpacity, view.photo.opacity);
+      gl.uniform1i(this.pu.uGray, view.photo.gray ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
     gl.useProgram(this.prog);
     gl.bindVertexArray(this.vao);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // premultiplied "over": front shapes cover back shapes
 
     gl.uniform2f(u.uRes, rw, rh); // pixel size of the output area: line widths etc. follow the zoom
-    gl.uniform4f(u.uView, (2 * rw) / W, (-2 * rh) / H, (2 * R.x) / W - 1, 1 - (2 * R.y) / H);
+    gl.uniform4f(u.uView, ...viewXf);
+    gl.uniform1f(u.uDim, view.dim ?? 1);
     // Wrap the beat counter so float32 precision stays good in the shader.
     // 960 is divisible by every speed/period combination used by the effects.
     gl.uniform1f(u.uBeats, ((frame.beats % 960) + 960) % 960);

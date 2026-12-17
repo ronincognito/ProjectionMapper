@@ -68,6 +68,21 @@ export function fadeFrom(project, t) {
   };
 }
 
+/**
+ * Reference photo for tracing (editor only). The image itself is stored in IndexedDB under `id`;
+ * `corners` are the positions of the output's corners (TL, TR, BR, BL) in the photo, 0..1.
+ */
+export const PHOTO_DEFAULTS = { opacity: 0.7, gray: true, hidden: false };
+function normalizeRefPhoto(r) {
+  if (!r || typeof r !== 'object' || !r.id) return null;
+  const ok = Array.isArray(r.corners) && r.corners.length === 4 && r.corners.every((c) => Array.isArray(c) && c.length === 2);
+  return {
+    ...PHOTO_DEFAULTS,
+    ...r,
+    corners: ok ? r.corners.map(([x, y]) => [+x, +y]) : [[0, 0], [1, 0], [1, 1], [0, 1]],
+  };
+}
+
 /** Fill in missing fields so older/imported files keep working. */
 export function normalizeProject(p) {
   if (!p || typeof p !== 'object') throw new Error('Not a project file');
@@ -95,6 +110,7 @@ export function normalizeProject(p) {
       hidden: !!s.hidden,
       verts: s.verts.map((v) => [+v[0], +v[1]]),
     }));
+  out.refPhoto = normalizeRefPhoto(p.refPhoto);
   // Scenes saved before shape visibility was part of a scene: at that time visibility
   // was the same in every scene, so the shapes' current visibility is what they meant.
   out.scenes.forEach((sc) => {

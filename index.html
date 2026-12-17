@@ -48,6 +48,7 @@
       <button id="export">Export</button>
       <input type="file" id="import" accept=".json,application/json" hidden>
       <input type="file" id="video-file" accept="video/*" hidden>
+      <input type="file" id="photo-file" accept="image/*" hidden>
     </div>
   </header>
 
@@ -79,6 +80,11 @@
         <canvas id="preview"></canvas>
         <canvas id="overlay"></canvas>
         <div id="mode-badge" class="badge" hidden></div>
+        <div id="align-bar" class="align-bar" hidden>
+          <span class="align-msg"><span id="align-text"></span><small class="align-tip">Tip: take the photo from right next to the projector lens; even a small offset shifts objects in front of the wall.</small></span>
+          <button id="align-cancel">Cancel</button>
+          <button id="align-done" class="primary">Done</button>
+        </div>
         <div class="blackout-badge">BLACKOUT</div>
       </div>
       <details id="keys-help" class="keys-help">

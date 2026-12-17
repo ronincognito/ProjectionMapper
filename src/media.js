@@ -45,6 +45,7 @@ export async function cleanupFiles(project) {
   const used = new Set();
   const note = (m) => { if (m?.type === 'file') used.add(m.id); };
   project.groups.forEach((g) => note(g.media));
+  if (project.refPhoto?.id) used.add(project.refPhoto.id);
   project.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach((l) => note(l.media)));
   for (const id of await listFileIds()) if (!used.has(id)) await deleteFile(id);
 }

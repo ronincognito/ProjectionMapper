@@ -47,6 +47,7 @@ uniform float uPerim;
 uniform float uBeats;
 uniform float uAudio;
 uniform float uMaster;
+uniform float uDim;     // editor: effects dimmed over the reference photo (1 = normal)
 uniform int uEffect;
 uniform vec3 uColA;
 uniform vec3 uColB;
@@ -205,5 +206,5 @@ void main() {
     discard;
   }
 
-  outColor = vec4(col, alpha);
+  outColor = vec4(col, alpha) * uDim;
 }`;
