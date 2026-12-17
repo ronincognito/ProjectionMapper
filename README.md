@@ -2,6 +2,8 @@
 
 A minimal HeavyM-style projection mapping tool: plain ES modules + WebGL2, no build step, no dependencies.
 
+![The editor: layers on the left, the stage with a mapped box, panels and a halo in the middle, output, tempo and group properties on the right](docs/screenshot.png)
+
 ## Run
 
 ```sh
