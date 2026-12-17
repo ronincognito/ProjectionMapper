@@ -157,8 +157,8 @@ try {
 const ZOOM_MIN = 0.25, ZOOM_MAX = 32;
 const fit = { W: 1, H: 1, w: 1, h: 1 }; // stage size and fitted output size, CSS px
 let zoom = 1, panX = 0, panY = 0;
-/** Editor-only display preferences (canvas settings menu). */
-const canvasPrefs = { names: true, snap: true };
+/** Editor preferences (settings menu in the top bar), remembered per browser. */
+const canvasPrefs = { names: true, snap: true, autoScenes: false };
 try { Object.assign(canvasPrefs, JSON.parse(localStorage.getItem('projection-mapper/canvas-prefs')) || {}); } catch { /* defaults */ }
 
 function layoutStage() {
@@ -1205,7 +1205,13 @@ function sceneIsDirty(sc) {
 /** Called every few frames: re-render the scene list when the active scene becomes (un)modified. */
 function checkSceneDirty() {
   const sc = activeScene();
-  const dirty = !!sc && sceneIsDirty(sc);
+  let dirty = !!sc && sceneIsDirty(sc);
+  if (dirty && canvasPrefs.autoScenes) {
+    // Auto-update: store the change in the active scene. No separate undo step: undoing the
+    // edit restores the scene as it was before, too.
+    change(() => { Object.assign(sc, sceneSnapshot(state)); }, { history: false, rebuild: false });
+    dirty = false;
+  }
   if (dirty !== activeSceneDirty) { activeSceneDirty = dirty; renderScenes(); }
 }
 
@@ -1402,7 +1408,7 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => { spaceDown = false; });
 
-// ---- Canvas settings (editor view only; remembered per browser)
+// ---- Settings menu (editor preferences; remembered per browser)
 const PREFS_KEY = 'projection-mapper/canvas-prefs';
 function setCanvasPref(key, value) {
   canvasPrefs[key] = value;
@@ -1411,6 +1417,8 @@ function setCanvasPref(key, value) {
 const canvasMenuItems = () => [
   { label: 'Show shape names', kbd: 'N', checked: canvasPrefs.names, action: () => setCanvasPref('names', !canvasPrefs.names) },
   { label: 'Snap to corners and edges', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
+  'sep',
+  { label: 'Auto-update scenes', checked: canvasPrefs.autoScenes, action: () => setCanvasPref('autoScenes', !canvasPrefs.autoScenes) },
 ];
 const canvasBtn = $('#canvas-menu');
 canvasBtn.onclick = () => {
