@@ -76,7 +76,10 @@ function persist() {
 }
 
 const broadcastState = () => channel.send('state', { state });
-const broadcastView = () => channel.send('view', { view });
+const broadcastView = () => {
+  if (!view.selectedId) view.selectedIds = []; // the shape list only counts while there is a primary shape
+  channel.send('view', { view: { ...view, selectedIds: selShapes().map((s) => s.id) } });
+};
 
 /** Mutate state through here so undo, saving and output sync all happen. */
 function change(fn, { history = true, rebuild = true } = {}) {
@@ -345,9 +348,13 @@ overlay.addEventListener('pointerdown', (e) => {
       raw: new Map(ids.map((id) => [id, structuredClone(state.shapes.find((x) => x.id === id).verts)])) };
     overlay.setPointerCapture(e.pointerId);
   };
-  if (hit && e.shiftKey) { toggleSelect(hit.shape.id); return; }
-  // Dragging a shape of a multi-selection moves them all.
-  if (hit && hit.vertex < 0 && multi.length >= 2 && multi.includes(hit.shape)) { moveAll(multi.map((x) => x.id)); return; }
+  const toggleId = hit && e.shiftKey && multi.length ? hit.shape.id : null; // ⇧-click (no drag) toggles
+  // Pressing on a shape of a multi-selection (body or near a corner, which has no handle) moves them all.
+  if (hit && multi.length >= 2 && multi.includes(hit.shape)) {
+    moveAll(multi.map((x) => x.id));
+    Object.assign(drag, { toggleId, down: p });
+    return;
+  }
   if (!hit) {
     // Empty space inside the transform box moves its shapes; elsewhere: rubber-band selection.
     if (box && sx > box.x0 && sx < box.x1 && sy > box.y0 && sy < box.y1) { moveAll(targets.map((t) => t.id)); return; }
@@ -360,10 +367,13 @@ overlay.addEventListener('pointerdown', (e) => {
     select(hit.shape.id, -1);
     return;
   }
-  select(hit.shape.id, hit.vertex);
+  // ⇧ on a shape outside the selection: keep the selection until we know it's a click (toggle) or a drag.
+  const deferSelect = toggleId && !multi.includes(hit.shape);
+  if (!deferSelect) select(hit.shape.id, hit.vertex);
   drag = {
     kind: hit.vertex >= 0 ? 'vertex' : 'shape', shapeId: hit.shape.id, vi: hit.vertex, last: p, before: snapshot(), moved: false,
     raw: structuredClone(hit.shape.verts), // unsnapped positions; snapping is applied on top
+    toggleId, deferSelect, down: p,
   };
   overlay.setPointerCapture(e.pointerId);
 });
@@ -374,6 +384,11 @@ overlay.addEventListener('pointermove', (e) => {
   mouseNorm = p;
   if (!drag) { updateCursor(p); return; }
   if (drag.kind === 'band') { drag.cur = p; return; }
+  // A ⇧-press only becomes a drag after a few pixels; before that it's a click that toggles the selection.
+  if (drag.toggleId && !drag.armed) {
+    if (pxDist(p, drag.down) < 4) return;
+    drag.armed = true;
+  }
   if (drag.kind === 'multi') { dragMulti(e, p); return; }
   if (drag.kind === 'scale' || drag.kind === 'rotate') { dragTransform(e); return; }
   const s = state.shapes.find((x) => x.id === drag.shapeId);
@@ -395,7 +410,10 @@ overlay.addEventListener('pointermove', (e) => {
 
 overlay.addEventListener('pointerup', () => {
   if (drag?.kind === 'band') finishBand(drag);
-  else if (drag?.moved) { pushUndo(drag.before); persist(); renderLayers(); }
+  else if (drag?.moved) {
+    pushUndo(drag.before); persist();
+    if (drag.deferSelect) select(drag.shapeId, drag.vi); else renderLayers();
+  } else if (drag?.toggleId) toggleSelect(drag.toggleId);
   drag = null;
   snapMark = null;
 });
@@ -1597,6 +1615,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'Tab' && selShape()) {
+    if (selShapes().length > 1) { e.preventDefault(); return; } // corners are edited one shape at a time
     e.preventDefault();
     const n = selShape().verts.length;
     const vi = view.selectedVertex;
