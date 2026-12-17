@@ -103,7 +103,8 @@ kbd {
 .panel section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
 h2 {
   font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
-  margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center;
+  margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px dashed var(--line); /* dotted divider under every panel header */
+  display: flex; justify-content: space-between; align-items: center; min-height: 22px;
 }
 
 .row-actions { display: flex; gap: 6px; margin-top: 8px; }
@@ -202,7 +203,7 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 .check { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
 .check kbd { margin-left: auto; }
 
-.group-editor { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.group-editor { margin-top: 0; }
 .group-editor #effect-desc { margin: -2px 0 8px 86px; }
 .color-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .color-row .field { grid-template-columns: 1fr; gap: 3px; margin: 4px 0; }
