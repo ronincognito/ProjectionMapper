@@ -6,6 +6,16 @@ export const MAX_VERTS = 32;
 
 // `code` is the uEffect value in the shader (stable); the array order is the dropdown order.
 // `uses` lists the group settings the effect reads: A / B (colors), speed, width (line width).
+/** Group blend modes: how a group's light combines with the layers below it (WebGL blend equations). */
+export const BLEND_MODES = [
+  { id: 'normal', name: 'Normal', desc: 'Covers the layers below.' },
+  { id: 'add', name: 'Add', desc: 'Adds its light to the layers below, like two projectors overlapping.' },
+  { id: 'screen', name: 'Screen', desc: 'Brightens the layers below, softer than Add (never clips).' },
+  { id: 'lighten', name: 'Lighten', desc: 'Keeps the brighter of this group and the layers below.' },
+  { id: 'multiply', name: 'Multiply', desc: 'Tints and darkens the layers below; invisible over black. Good as a color filter or mask.' },
+  { id: 'darken', name: 'Darken', desc: 'Keeps the darker of this group and the layers below; invisible over black.' },
+];
+
 export const EFFECTS = [
   { id: 'solid', code: 0, name: 'Solid', desc: 'Static fill with color A.', uses: ['A'] },
   { id: 'border', code: 13, name: 'Outline', desc: 'Static border in color A; the inside stays transparent.', uses: ['A', 'width'] },
@@ -53,6 +63,8 @@ uniform vec3 uColA;
 uniform vec3 uColB;
 uniform float uSpeed;
 uniform float uIntensity;
+uniform float uOpacity; // group opacity (× editor dim)
+uniform int uBlend;     // index in BLEND_MODES (5 = darken needs white where transparent)
 uniform float uAudioAmt;
 uniform float uBorder;
 uniform float uSeed;
@@ -206,5 +218,7 @@ void main() {
     discard;
   }
 
-  outColor = vec4(col, alpha) * uDim;
+  vec4 o = vec4(col, alpha) * uOpacity; // premultiplied
+  if (uBlend == 5) o.rgb += 1.0 - o.a;   // darken (MIN): uncovered parts must not darken anything
+  outColor = o;
 }`;

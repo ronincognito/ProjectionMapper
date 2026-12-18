@@ -1,7 +1,7 @@
 // Editor: draw/align shapes, assign effects per group, tempo, audio, scenes.
 // It is the single source of truth and pushes state to the output window.
 import { Renderer } from './renderer.js';
-import { EFFECTS, MAX_VERTS } from './shaders.js';
+import { EFFECTS, MAX_VERTS, BLEND_MODES } from './shaders.js';
 import { pointInPolygon, closestOnSegment, centroid, squareToQuad } from './geometry.js';
 import { decodePhoto, detectCorners } from './photo.js';
 import { drawTestPattern } from './testpattern.js';
@@ -1416,15 +1416,23 @@ function renderGroupEditor() {
       ),
     ];
 
+  const section = (title) => el('h3', { class: 'prop-section' }, title);
   box.replaceChildren(...[
-    field('Effect', effectSel),
+    // What the light looks like
+    section('Effect'),
+    field('Style', effectSel),
     el('div', { class: 'muted small', id: 'effect-desc' }, effect?.desc || ''),
     ...specific,
-    field('Brightness', ...mkRange('intensity', 0, 1, 0.01, pct)),
-    field('Audio react', ...mkRange('audio', 0, 1, 0.01, pct)),
     isVideo ? null : usedBy('width', field('Line width', ...mkRange('border', 1, 40, 1, (v) => `${v}px`))),
-    // Only shown for effects that have a tail (last row, so nothing above it moves).
     effect?.uses?.includes('tail') ? field('Tail length', ...mkRange('tail', 0.05, 0.95, 0.01, pct)) : null,
+    // How strongly it ends up in the result, and how it combines with the groups below
+    section('Mix'),
+    field('Brightness', ...mkRange('intensity', 0, 1, 0.01, pct)),
+    field('Blend', liveField(el('select', { title: BLEND_MODES.map((m) => `${m.name}: ${m.desc}`).join('\n') },
+      BLEND_MODES.map((m) => el('option', { value: m.id, selected: m.id === (g.blend || 'normal') }, m.name))), (i) => { g.blend = i.value; })),
+    field('Opacity', ...mkRange('opacity', 0, 1, 0.01, pct)),
+    section('Audio'),
+    field('React', ...mkRange('audio', 0, 1, 0.01, pct)),
   ].filter(Boolean));
   box.querySelectorAll('input[type="range"]').forEach(syncRange);
 }

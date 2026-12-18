@@ -1,8 +1,10 @@
 // WebGL2 renderer shared by the editor preview and the output window.
-import { VERT, FRAG, EFFECTS, MAX_VERTS } from './shaders.js';
+import { VERT, FRAG, EFFECTS, MAX_VERTS, BLEND_MODES } from './shaders.js';
 import { shapeInvH, bbox } from './geometry.js';
 import { now } from './clock.js';
 import { fadeFrom } from './project.js';
+
+const BLEND_INDEX = Object.fromEntries(BLEND_MODES.map((m, i) => [m.id, i]));
 
 // Reference photo (editor only): the photo warped into output space, behind the shapes.
 // uH maps output coordinates (0..1) to photo coordinates (0..1).
@@ -55,7 +57,7 @@ function pixelAspect(verts, W, H) {
 const UNIFORMS = [
   'uBBox', 'uRes', 'uVerts', 'uCount', 'uInvH', 'uPerim', 'uBeats', 'uAudio', 'uMaster',
   'uEffect', 'uColA', 'uColB', 'uSpeed', 'uIntensity', 'uAudioAmt', 'uBorder', 'uSeed',
-  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uView', 'uDim',
+  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uView', 'uDim', 'uOpacity', 'uBlend',
 ];
 
 const FIT_INDEX = { stretch: 0, cover: 1, contain: 2 };
@@ -214,6 +216,21 @@ export class Renderer {
    * @param rect     where the output goes on the canvas, in CSS pixels {x, y, w, h}
    *                 (editor zoom/pan); default: the whole canvas (output window)
    */
+  /** Blend equations per mode (source colors are premultiplied). Alpha keeps "over" so crossfades and the
+   *  editor's photo underlay still work; multiply and darken leave the alpha below unchanged. */
+  setBlend(mode) {
+    const gl = this.gl;
+    const ONE = gl.ONE, OMSA = gl.ONE_MINUS_SRC_ALPHA;
+    switch (mode) {
+      case 1: gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(ONE, ONE, ONE, OMSA); break; // add
+      case 2: gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(ONE, gl.ONE_MINUS_SRC_COLOR, ONE, OMSA); break; // screen
+      case 3: gl.blendEquationSeparate(gl.MAX, gl.FUNC_ADD); gl.blendFuncSeparate(ONE, ONE, ONE, OMSA); break; // lighten
+      case 4: gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.DST_COLOR, OMSA, gl.ZERO, ONE); break; // multiply
+      case 5: gl.blendEquationSeparate(gl.MIN, gl.FUNC_ADD); gl.blendFuncSeparate(ONE, ONE, gl.ZERO, ONE); break; // darken
+      default: gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(ONE, OMSA); // normal: premultiplied "over"
+    }
+  }
+
   render(project, frame, view, media = null, rect = null) {
     const { gl, u } = this;
     this.frameNo++;
@@ -274,11 +291,10 @@ export class Renderer {
     gl.useProgram(this.prog);
     gl.bindVertexArray(this.vao);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // premultiplied "over": front shapes cover back shapes
+    this.setBlend(0); // premultiplied "over": front shapes cover back shapes (per-group modes below)
 
     gl.uniform2f(u.uRes, rw, rh); // pixel size of the output area: line widths etc. follow the zoom
     gl.uniform4f(u.uView, ...viewXf);
-    gl.uniform1f(u.uDim, view.dim ?? 1);
     // Wrap the beat counter so float32 precision stays good in the shader.
     // 960 is divisible by every speed/period combination used by the effects.
     gl.uniform1f(u.uBeats, ((frame.beats % 960) + 960) % 960);
@@ -362,6 +378,11 @@ export class Renderer {
       gl.uniform1f(u.uAudioAmt, g.audio);
       gl.uniform1f(u.uBorder, g.border);
       gl.uniform1f(u.uTail, g.tail ?? 0.35);
+      // Blend mode and opacity. The calibration overlay always draws normally so its marks stay visible.
+      const blend = view.calib ? 0 : Math.max(0, BLEND_INDEX[g.blend] ?? 0);
+      this.setBlend(blend);
+      gl.uniform1i(u.uBlend, blend);
+      gl.uniform1f(u.uOpacity, (view.calib ? 1 : g.opacity ?? 1) * (view.dim ?? 1));
       gl.uniform1f(u.uSeed, (i * 0.137) % 1);
       gl.uniform1f(u.uIndex, groupIndex.get(s.id));
       gl.uniform1f(u.uGroupSize, groupSize.get(s.group));
@@ -372,5 +393,6 @@ export class Renderer {
 
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     });
+    this.setBlend(0); // leave normal blending for the crossfade composite
   }
 }

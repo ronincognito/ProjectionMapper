@@ -5,13 +5,15 @@ import { EFFECTS } from './shaders.js';
 const STORAGE_KEY = 'projection-mapper/project/v1';
 
 export const SPEEDS = [0.25, 0.5, 1, 2, 4];
-export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail'];
+export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail', 'blend', 'opacity'];
 
 export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 9);
 
 const GROUP_DEFAULTS = {
   name: 'Group', effect: 'pulse', colorA: '#00e5ff', colorB: '#ff2bd6',
   speed: 1, intensity: 1, audio: 0, border: 6, hidden: false,
+  blend: 'normal', // how the group combines with the layers below it, see BLEND_MODES in shaders.js
+  opacity: 1,       // 0..1: lets the layers below show through
   media: null,   // video source, see media.js
   fit: 'cover',  // stretch | cover | contain
   span: 'shape', // shape: video per shape (perspective) | group: one video across the group
