@@ -12,7 +12,7 @@ export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 9)
 const GROUP_DEFAULTS = {
   name: 'Group', effect: 'pulse', colorA: '#00e5ff', colorB: '#ff2bd6',
   speed: 1, intensity: 1, audio: 0, border: 6, hidden: false,
-  audioBand: 'bass', // frequency band React follows, see AUDIO_BANDS in audio.js
+  audioBand: 'off', // 'off' or the frequency band the group follows, see AUDIO_BANDS in audio.js
   blend: 'normal', // how the group combines with the layers below it, see BLEND_MODES in shaders.js
   opacity: 1,       // 0..1: lets the layers below show through
   media: null,   // video source, see media.js
@@ -94,7 +94,7 @@ export function normalizeProject(p) {
     version: 1,
     master: typeof p.master === 'number' ? p.master : 1,
     tempo: p.tempo && p.tempo.bpm ? { bpm: +p.tempo.bpm, origin: +p.tempo.origin || now() } : { bpm: 120, origin: now() },
-    groups: (Array.isArray(p.groups) ? p.groups : []).map((g) => ({ ...GROUP_DEFAULTS, ...g, id: g.id || newId('g') })),
+    groups: (Array.isArray(p.groups) ? p.groups : []).map((g) => ({ ...GROUP_DEFAULTS, ...g, audioBand: g.audioBand ?? (g.audio > 0 ? 'bass' : 'off'), id: g.id || newId('g') })),
     shapes: [],
     scenes: Array.isArray(p.scenes) ? p.scenes : [],
     activeScene: null,
@@ -118,6 +118,14 @@ export function normalizeProject(p) {
   out.refPhoto = normalizeRefPhoto(p.refPhoto);
   // Scenes saved before shape visibility was part of a scene: at that time visibility
   // was the same in every scene, so the shapes' current visibility is what they meant.
+  // Before React To had 'Off', a group (or a scene's look of it) at Amount 0% didn't react: that is Off now.
+  const reactOff = (look) => {
+    if (!('audio' in look)) return;
+    if (!(look.audio > 0)) look.audioBand = 'off';
+    else if (!look.audioBand) look.audioBand = 'bass'; // saved before React To existed
+  };
+  out.groups.forEach(reactOff);
+  out.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach(reactOff));
   out.scenes.forEach((sc) => {
     if (!sc.shapes) sc.shapes = Object.fromEntries(out.shapes.map((sh) => [sh.id, { hidden: sh.hidden }]));
   });

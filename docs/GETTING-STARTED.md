@@ -149,10 +149,10 @@ Effects belong to **groups**, not to single shapes: every shape in a group shows
 3. Select a group (or one of its shapes) to edit it in the **Properties** panel (top right):
    - **Effect → Style:** Solid, Gradient, Pulse, Strobe, Scan Line, Outline, Outline Glow, Edge Tracer, Rainbow, Stripes, Rings, Alternate A/B, Chase or Video. The line under the menu explains each one.
    - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them.
-   - **Mix:** **Blend** sets how the group combines with the groups below it (Add for overlapping light, Multiply as a colour filter). **Brightness** and **Opacity** set its strength.
+   - **Mix:** **Brightness** sets how bright the group is. **Blend** sets how it combines with the groups below it (Add for overlapping light, Multiply as a colour filter), and **Opacity** how much of them shows through.
    - **Audio:** see section 12.
 
-   ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail; Mix section with Blend, Brightness and Opacity; Audio section with React To Bass and Amount 75%.](guide/properties.png)
+   ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail; Mix section with Brightness, then Blend and Opacity on one row; Audio section with React To Bass and Amount 75% on one row.](guide/properties.png)
 
 4. The order in Layers matters: groups higher in the list are drawn on top of the ones below.
 5. The **eye icon** hides a group or shape. Right-click any row for more options.
@@ -193,13 +193,13 @@ Most effects move **in beats**: a Pulse flashes on every beat, a Chase steps per
 - The four dots next to the BPM count the beats of the bar: each one blinks on its beat, and the larger white one swells on the downbeat (the one), so you can check it against the music.
 
 ### Getting sound into the app
-In the lower half of the **Tempo & Audio** panel, choose where the sound comes from (*Input*) and turns it on (**Enable Audio Input**):
+In the lower half of the **Tempo & Audio** panel, choose where the sound comes from (*Audio Input*) and turn it on with the **switch** in front of it:
 - **Microphone:** listens to the room. Simple, but also picks up voices and noise.
 - **The Mac's own sound** (Spotify, a browser, any app): cleaner and more reliable. Set it up once:
   1. Install the free [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) virtual audio device (`brew install blackhole-2ch`, or the installer on its site). If it doesn't show up afterwards, restart the audio system with `sudo killall coreaudiod` or restart the Mac.
   2. Open **Audio MIDI Setup**, click **+**, choose **Create Multi-Output Device**, and tick your speakers or headphones plus **BlackHole 2ch**. Keep your speakers as the primary (top) device, and tick *Drift Correction* for BlackHole.
   3. In **System Settings → Sound → Output**, choose the Multi-Output Device. You hear the music as usual and BlackHole carries a copy.
-  4. In the app, choose **BlackHole 2ch** as the *Input* and click **Enable Audio Input**.
+  4. In the app, choose **BlackHole 2ch** as the *Audio Input* and turn on the switch in front of it.
 
   A Multi-Output Device has no macOS volume control, so set the volume in Spotify or on your speakers. Switch the sound output back when you're done.
 
@@ -209,7 +209,7 @@ Click **Levels** to show or hide the meters for **Bass**, **Mid** and **Highs**.
 Turn on **Auto Tempo** (below the BPM) to have the tempo follow the music:
 - It listens for a few seconds and only changes the tempo once it has found a **clear, steady beat** (status **Locked**, in green).
 
-  ![The Tempo & Audio panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Detected 124.0 BPM · clarity 6.9 / 11.6 (needs 4 / 7)". Below it the audio input, enabled, and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
+  ![The Tempo & Audio panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Press R on the one to set the downbeat; this also fine-tunes the timing for this song. Detected 124.0 BPM · clarity 7.3 / 12.2 (needs 4 / 7)". Below it the audio input switched on, and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
 
 - While the beat is unclear (an intro, a break, a fade-out) it keeps the current tempo (**Holding**, or **No Clear Beat** if it never locked). Hover over the status for details.
 - A new song's tempo is picked up a few seconds after it starts.
@@ -220,8 +220,8 @@ Turn on **Auto Tempo** (below the BPM) to have the tempo follow the music:
 
 ### Audio reactions per group
 In a group's Properties, the **Audio** section makes the group follow the music directly, on top of the tempo:
-- **React To:** **Bass** (kick and bass line: pulses on the beat), **Mid** (vocals, snare, synths) or **Highs** (hi-hats and cymbals: fast flicker).
-- **Amount:** how strongly it follows. At 100% the group is dark when that part of the music is quiet and at full brightness on every hit. At 50% it moves between half and full brightness.
+- **React To:** **Off** (the default: the group ignores the music), **Bass** (kick and bass line: pulses on the beat), **Mid** (vocals, snare, synths) or **Highs** (hi-hats and cymbals: fast flicker).
+- **Amount** (next to it, greyed out while Off): how strongly it follows. At 100% the group is dark when that part of the music is quiet and at full brightness on every hit. At 50% it moves between half and full brightness.
 
 Each band adapts to the loudness of the song by itself, so this works for quiet and loud music alike. Give different groups different bands, for example the walls pulsing with the bass and the window frames flickering with the hi-hats.
 

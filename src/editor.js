@@ -1500,6 +1500,25 @@ function renderGroupEditor() {
   };
   const mkPct = (key, label, hint) => pctField(label, g[key] ?? 1, (v) => { g[key] = v; }, 0, hint);
   const pair = (...nodes) => (nodes.some(Boolean) ? el('div', { class: 'scrub-row' }, ...nodes.filter(Boolean)) : null);
+  // Audio: React To (Off or a band) and its Amount on one row; Amount is greyed out while Off.
+  // The amount is kept while Off, so switching back restores it.
+  const reacts = (g.audioBand || 'off') !== 'off';
+  const bandSel = el('select', {}, [{ id: 'off', name: 'Off' }, ...AUDIO_BANDS].map((b) =>
+    el('option', { value: b.id, selected: b.id === (g.audioBand || 'off') }, b.name)));
+  bandSel.addEventListener('change', () => change(() => {
+    g.audioBand = bandSel.value;
+    if (bandSel.value !== 'off' && !(g.audio > 0)) g.audio = 1; // first use: 0% would do nothing
+  }));
+  const reactSel = Object.assign(field('React To', bandSel), {
+    title: ['Which part of the music the group follows.', '', 'Off: the group ignores the music.', ...AUDIO_BANDS.map((b) => `${b.name}: ${b.desc}`)].join('\n'),
+  });
+  const amount = mkPct('audio', 'Amount', 'How strongly the group follows the music: at 100% it is dark when that part of the music is quiet and at full brightness on every hit. Needs an audio input.');
+  if (!reacts) {
+    amount.classList.add('inactive');
+    amount.querySelectorAll('input, button').forEach((n) => { n.disabled = true; });
+    amount.title = 'Choose what to react to first.';
+  }
+
   const mkSelect = (key, options) => liveField(
     el('select', {}, options.map(([v, label]) => el('option', { value: v, selected: v === g[key] }, label))),
     (i) => { g[key] = i.value; },
@@ -1538,21 +1557,18 @@ function renderGroupEditor() {
     ),
     // How strongly it ends up in the result, and how it combines with the groups below
     section('Mix'),
-    Object.assign(field('Blend', liveField(el('select', {},
-      BLEND_MODES.map((m) => el('option', { value: m.id, selected: m.id === (g.blend || 'normal') }, m.name))), (i) => { g.blend = i.value; })), {
-      title: ['How this group combines with the groups below it in the list.', '', ...BLEND_MODES.map((m) => `${m.name}: ${m.desc}`)].join('\n'),
-    }),
+    // Brightness: the group's own light. Blend | Opacity: how it combines with the groups below.
+    pair(mkPct('intensity', 'Brightness', 'How bright the group is. A dimmed group still covers the groups below it.')),
     pair(
-      mkPct('intensity', 'Brightness', 'How bright the group is. A dimmed group still covers the groups below it.'),
+      Object.assign(field('Blend', liveField(el('select', {},
+        BLEND_MODES.map((m) => el('option', { value: m.id, selected: m.id === (g.blend || 'normal') }, m.name))), (i) => { g.blend = i.value; })), {
+        title: ['How this group combines with the groups below it in the list.', '', ...BLEND_MODES.map((m) => `${m.name}: ${m.desc}`)].join('\n'),
+      }),
       mkPct('opacity', 'Opacity', 'How much of the groups below shows through. At 100% they are covered completely.'),
     ),
     section('Audio'),
-    Object.assign(field('React To', liveField(el('select', {},
-      AUDIO_BANDS.map((b) => el('option', { value: b.id, selected: b.id === (g.audioBand || 'bass') }, b.name))), (i) => { g.audioBand = i.value; })), {
-      title: ['Which part of the music the group follows.', '', ...AUDIO_BANDS.map((b) => `${b.name}: ${b.desc}`)].join('\n'),
-    }),
-    pair(mkPct('audio', 'Amount', 'How strongly the group follows the music: at 100% it is dark when that part of the music is quiet and at full brightness on every hit. Needs an audio input.')),
-    mic.active ? null : el('div', { class: 'muted small' }, 'No effect while the audio input is off.'),
+    pair(reactSel, amount),
+    reacts && !mic.active ? el('div', { class: 'muted small' }, 'No effect while the audio input is off.') : null,
   ].filter(Boolean));
   box.querySelectorAll('input[type="range"]').forEach(syncRange);
 }
@@ -1692,7 +1708,7 @@ function stopSlideshow() {
 function updateSlideshowButton() {
   const b = $('#slide-play');
   b.textContent = slideshow ? '■ Stop' : '▶ Play';
-  b.classList.toggle('active', !!slideshow);
+  b.classList.toggle('stop', !!slideshow); // red while running: stopping interrupts the show
   b.title = slideshow ? 'Stop the slideshow' : 'Play the scenes one after another, starting with the current one';
 }
 function tickSlideshow() {
@@ -1897,8 +1913,8 @@ function stopAudio() {
   setAutoTempo(false);
 }
 function updateAudioUi() {
-  $('#mic').textContent = mic.active ? 'Disable Audio Input' : 'Enable Audio Input';
-  $('#mic').classList.toggle('active', mic.active);
+  $('#mic').setAttribute('aria-checked', String(mic.active));
+  $('#mic').title = mic.active ? 'Audio input is on: click to turn it off' : 'Turn the audio input on';
   renderPanels(); // the React hint depends on the audio input
 }
 $('#mic').onclick = async () => {

@@ -183,11 +183,13 @@
           <label class="check" title="Follow the tempo and beat of the audio input (e.g. BlackHole for the Mac's own sound). The tempo only changes once a clear beat is found, and is held when the beat gets unclear (fade-outs, breaks). Set the downbeat once with R."><input type="checkbox" id="auto-tempo"> Auto Tempo</label>
           <span id="auto-status" class="muted small"></span>
         </div>
-        <label class="field" title="Where the sound comes from: a microphone, or a virtual device such as BlackHole that carries the Mac's own sound">
-          <span>Input</span>
-          <select id="audio-input"><option value="">Default</option></select>
-        </label>
-        <button id="mic" class="wide">Enable Audio Input</button>
+        <div class="audio-row">
+          <button id="mic" class="switch" role="switch" aria-checked="false" title="Turn the audio input on"><i></i></button>
+          <label class="field" title="Where the sound comes from: a microphone, or a virtual device such as BlackHole that carries the Mac's own sound">
+            <span>Audio Input</span>
+            <select id="audio-input"><option value="">Default</option></select>
+          </label>
+        </div>
         <details class="meters-box" id="meters-box">
           <summary>Levels</summary>
           <div class="meters" id="meters">

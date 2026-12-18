@@ -375,7 +375,7 @@ export class Renderer {
       gl.uniform3fv(u.uColB, hexToRgb(g.colorB));
       gl.uniform1f(u.uSpeed, g.speed);
       gl.uniform1f(u.uIntensity, g.intensity);
-      gl.uniform1f(u.uAudioAmt, audioOn ? g.audio : 0);
+      gl.uniform1f(u.uAudioAmt, audioOn && g.audioBand !== 'off' ? g.audio : 0);
       gl.uniform1f(u.uAudio, audioOn ? (frame.audio[g.audioBand] ?? frame.audio.bass ?? 0) : 0);
       gl.uniform1f(u.uBorder, g.border);
       gl.uniform1f(u.uTail, g.tail ?? 0.35);
