@@ -19,7 +19,7 @@ export const EFFECTS = [
   { id: 'stripes', code: 8, name: 'Stripes', desc: 'Moving diagonal A/B stripes.', uses: ['A', 'B', 'speed'] },
   { id: 'rings', code: 9, name: 'Rings', desc: 'Ring expanding from the center on each beat.', uses: ['A', 'B', 'speed'] },
   { id: 'alternate', code: 10, name: 'Alternate A/B', desc: 'Switch between A and B every beat.', uses: ['A', 'B', 'speed'] },
-  { id: 'chase', code: 11, name: 'Chase', desc: 'Shapes in the group light up one after another.', uses: ['A', 'B', 'speed'] },
+  { id: 'chase', code: 11, name: 'Chase', desc: 'Shapes in the group light up in A one after another, fading to B; the others show B (set B to black for dark gaps).', uses: ['A', 'B', 'speed'] },
   { id: 'video', code: 12, name: 'Video', desc: 'A video file or live camera / capture input.', uses: [] },
 ];
 
@@ -155,7 +155,7 @@ void main() {
     col = mod(floor(b), 2.0) < 1.0 ? uColA : uColB;
   } else if (uEffect == 11) {    // chase
     bool on = abs(mod(floor(b), max(uGroupSize, 1.0)) - uIndex) < 0.5;
-    col = on ? uColA * pow(1.0 - ph, 1.5) : uColB * 0.06;
+    col = on ? mix(uColB, uColA, pow(1.0 - ph, 1.5)) : uColB; // lit shape fades A → B; the others rest at B
   } else if (uEffect == 13) {    // static outline
     col = uColA * edge;
   } else if (uEffect == 12) {    // video

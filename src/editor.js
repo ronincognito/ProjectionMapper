@@ -1625,9 +1625,10 @@ $('#add-circle').onclick = addCircle;
 $('#draw-poly').onclick = () => setMode(mode === 'draw' ? 'select' : 'draw');
 $('#add-group').onclick = () => {
   const g = makeGroup(`Group ${state.groups.length + 1}`, 'solid', '#ffffff', '#ff2bd6');
-  change((s) => s.groups.push(g));
-  selectedGroupId = g.id;
-  renderPanels();
+  // Just above the selected group (or the group of the selected shape); at the top when nothing is selected.
+  const anchor = groupFocused || selShape() ? selGroup() : null;
+  change((s) => s.groups.splice(anchor ? s.groups.indexOf(anchor) : 0, 0, g));
+  selectGroup(g.id);
 };
 $('#save-scene').onclick = saveScene;
 $('#open-output').onclick = openOutput;
