@@ -328,6 +328,7 @@ stage.addEventListener('wheel', (e) => {
 
 overlay.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || panDrag || align) return;
+  stopSlideshow(); // selecting on the stage, like selecting in Layers, ends the slideshow
   const p = evtNorm(e);
   if (mode === 'draw') {
     if (drawPts.length >= 3 && pxDist(p, drawPts[0]) < 12) finishPolygon();
@@ -909,7 +910,7 @@ function applyLook(s, look) {
   s.shapes.forEach((sh) => { if (look.shapes?.[sh.id]) Object.assign(sh, structuredClone(look.shapes[sh.id])); });
 }
 
-function recallScene(i) {
+function recallScene(i, { history = true } = {}) {
   const sc = state.scenes[i];
   if (!sc) return;
   const prev = activeScene();
@@ -928,7 +929,7 @@ function recallScene(i) {
     applyLook(s, sc);
     if (draft) applyLook(s, draft);
     setActiveScene(s, sc.id);
-  });
+  }, { history });
   visitEdited = null;
   if (parked) showToast(`Unsaved changes kept with “${parked.name}”`);
 }
@@ -983,7 +984,7 @@ function scrubField(o) {
   const { min, max, step, scale = 1, unit = '' } = o;
   let v = o.value, before = null, startV = v;
   const decimals = step * scale < 1 ? 1 : 0;
-  const fmt = (x) => `${(x * scale).toFixed(decimals)}${unit}`;
+  const fmt = o.format || ((x) => `${(x * scale).toFixed(decimals)}${unit}`);
   const label = el('span', { class: 'scrub-label', title: 'Drag to change (⇧ for fine steps)' }, o.label);
   const input = el('input', { type: 'text', class: 'scrub-value', value: fmt(v), spellcheck: false, autocomplete: 'off' });
   const presetBtn = o.presets?.length ? el('button', { class: 'scrub-presets', title: 'Presets', tabindex: -1 }, '▾') : null;
@@ -1027,8 +1028,8 @@ function scrubField(o) {
 
   // Typing a value
   const parse = () => {
-    const n = parseFloat(input.value.replace(',', '.'));
-    if (Number.isFinite(n)) set(n / scale);
+    const n = o.parse ? o.parse(input.value) : parseFloat(input.value.replace(',', '.')) / scale;
+    if (Number.isFinite(n)) set(n);
     input.value = fmt(v);
   };
   input.addEventListener('focus', () => setTimeout(() => input.select(), 0));
@@ -1072,6 +1073,7 @@ const pctField = (label, value, apply, min = 0) => scrubField({
 function syncControls() {
   $('#calib').checked = view.calib;
   $('#scene-fade').value = String(state.sceneFade ?? 1);
+  renderSlideTime();
   $('#test-pattern').checked = view.testPattern;
   $('#blackout').checked = view.blackout;
   $('#master').value = state.master;
@@ -1159,13 +1161,13 @@ function selectionMenuItems() {
   const isGroup = !selShape();
   const many = selShapes().length > 1; // rename and reorder work on one item
   return [
-    { label: many ? `Duplicate ${selShapes().length} shapes` : 'Duplicate', kbd: '⌘D', action: duplicateSelection },
+    { label: many ? `Duplicate ${selShapes().length} Shapes` : 'Duplicate', kbd: '⌘D', action: duplicateSelection },
     { label: 'Rename', kbd: '↩', action: renameSelection, disabled: many },
     'sep',
     { label: 'Bring to Front', kbd: '⌥⌘]', action: () => reorderSelection('front'), disabled: many || selectionAt('front') },
     { label: 'Send to Back', kbd: '⌥⌘[', action: () => reorderSelection('back'), disabled: many || selectionAt('back') },
     'sep',
-    { label: many ? `Delete ${selShapes().length} shapes` : 'Delete', kbd: '⌫', danger: true, action: deleteSelection, disabled: isGroup && state.groups.length < 2 },
+    { label: many ? `Delete ${selShapes().length} Shapes` : 'Delete', kbd: '⌫', danger: true, action: deleteSelection, disabled: isGroup && state.groups.length < 2 },
   ];
 }
 
@@ -1337,7 +1339,7 @@ function renderLayers() {
   const g = selGroup();
   const showProps = !!sel || groupFocused;
   $('#group-title').replaceChildren(...(photoSelected && state.refPhoto
-    ? ['Properties for ', el('span', { class: 'title-name' }, 'Reference photo')]
+    ? ['Properties for ', el('span', { class: 'title-name' }, 'Reference Photo')]
     : showProps && !multiGroupSelection()
       ? ['Properties for ', el('span', { class: 'title-name' }, g.name)]
       : ['Properties']));
@@ -1382,8 +1384,8 @@ async function refreshCameras() {
   try { cameras = await listCameras(); } catch { cameras = []; }
 }
 
-const FITS = [['cover', 'Fill (crop)'], ['contain', 'Fit (letterbox)'], ['stretch', 'Stretch']];
-const SPANS = [['shape', 'Each shape (perspective)'], ['group', 'Across group']];
+const FITS = [['cover', 'Fill (Crop)'], ['contain', 'Fit (Letterbox)'], ['stretch', 'Stretch']];
+const SPANS = [['shape', 'Each Shape (Perspective)'], ['group', 'Across Group']];
 const VIDEO_FX = [['none', 'None'], ['pulse', 'Pulse'], ['strobe', 'Strobe']];
 
 let videoTargetGroupId = null;
@@ -1413,10 +1415,10 @@ function sourceSelect(g) {
       `🎥 ${c.label || `Camera ${i + 1}`}`));
   });
   if (m?.type === 'camera' && !camIds.has(m.deviceId)) {
-    opts.push(el('option', { value: 'current', selected: true }, `🎥 ${m.label || 'Camera'} (not found)`));
+    opts.push(el('option', { value: 'current', selected: true }, `🎥 ${m.label || 'Camera'} (Not Found)`));
   }
-  opts.push(el('option', { value: 'pick-file' }, 'Choose video file…'));
-  if (!cameras.length || cameras.some((c) => !c.label)) opts.push(el('option', { value: 'allow-cam' }, 'Show cameras (allow access)…'));
+  opts.push(el('option', { value: 'pick-file' }, 'Choose Video File…'));
+  if (!cameras.length || cameras.some((c) => !c.label)) opts.push(el('option', { value: 'allow-cam' }, 'Show Cameras (Allow Access)…'));
 
   const sel = el('select', {}, opts);
   sel.addEventListener('change', async () => {
@@ -1465,14 +1467,8 @@ function renderGroupEditor() {
   const effect = EFFECTS.find((e) => e.id === g.effect);
   const isVideo = g.effect === 'video';
   // Settings the effect doesn't use stay in place (stable layout) but are dimmed and disabled.
-  const usedBy = (key, node) => {
-    if (effect?.uses && !effect.uses.includes(key)) {
-      node.classList.add('inactive');
-      node.title = `Not used by ${effect.name}`;
-      node.querySelectorAll('input, select, button').forEach((c) => { c.disabled = true; });
-    }
-    return node;
-  };
+  // Controls the current effect doesn't use are left out (their values are kept for when you switch back).
+  const usedBy = (key, node) => (!effect?.uses || effect.uses.includes(key) ? node : null);
 
   const effectSel = el('select', {}, EFFECTS.map((e) => el('option', { value: e.id, selected: e.id === g.effect }, e.name)));
   // Effect changes rebuild the panel (video shows different controls).
@@ -1493,7 +1489,7 @@ function renderGroupEditor() {
     return el('label', { class: 'swatch', title: `Color ${letter}` }, input, letterEl);
   };
   const mkPct = (key, label) => pctField(label, g[key] ?? 1, (v) => { g[key] = v; });
-  const pair = (...nodes) => el('div', { class: 'scrub-row' }, ...nodes.filter(Boolean));
+  const pair = (...nodes) => (nodes.some(Boolean) ? el('div', { class: 'scrub-row' }, ...nodes.filter(Boolean)) : null);
   const mkSelect = (key, options) => liveField(
     el('select', {}, options.map(([v, label]) => el('option', { value: v, selected: v === g[key] }, label))),
     (i) => { g[key] = i.value; },
@@ -1505,18 +1501,18 @@ function renderGroupEditor() {
       el('div', { class: 'muted small media-status', id: 'media-status' }, media.status(g.media)),
       field('Fit', mkSelect('fit', FITS)),
       field('Mapping', mkSelect('span', SPANS)),
-      field('Beat effect', videoFxSel),
+      field('Beat Effect', videoFxSel),
       ...(g.videoFx && g.videoFx !== 'none' ? [
         field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; })),
         pair(mkPct('fxDepth', 'Depth')),
       ] : []),
     ]
     : [
-      el('div', { class: 'color-row' },
+      ...[[
         usedBy('A', swatch('colorA', 'A')),
         usedBy('B', swatch('colorB', 'B')),
         usedBy('speed', field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; }))),
-      ),
+      ].filter(Boolean)].filter((row) => row.length).map((row) => el('div', { class: 'color-row' }, ...row)),
     ];
 
   const section = (title) => el('h3', { class: 'prop-section' }, title);
@@ -1527,14 +1523,14 @@ function renderGroupEditor() {
     el('div', { class: 'muted small', id: 'effect-desc' }, effect?.desc || ''),
     ...specific,
     isVideo ? null : pair(
-      usedBy('width', scrubField({ label: 'Line width', value: g.border, min: 1, max: 40, step: 1, unit: 'px', presets: [1, 2, 4, 8, 16], apply: (v) => { g.border = v; } })),
+      usedBy('width', scrubField({ label: 'Line Width', value: g.border, min: 1, max: 40, step: 1, unit: 'px', presets: [1, 2, 4, 8, 16], apply: (v) => { g.border = v; } })),
       effect?.uses?.includes('tail') ? scrubField({ label: 'Tail', value: g.tail ?? 0.35, min: 0.05, max: 0.95, step: 0.01, scale: 100, unit: '%', presets: [0.1, 0.25, 0.5, 0.75, 0.95], apply: (v) => { g.tail = v; } }) : null,
     ),
     // How strongly it ends up in the result, and how it combines with the groups below
     section('Mix'),
-    pair(mkPct('intensity', 'Brightness'), mkPct('opacity', 'Opacity')),
     field('Blend', liveField(el('select', { title: BLEND_MODES.map((m) => `${m.name}: ${m.desc}`).join('\n') },
       BLEND_MODES.map((m) => el('option', { value: m.id, selected: m.id === (g.blend || 'normal') }, m.name))), (i) => { g.blend = i.value; })),
+    pair(mkPct('intensity', 'Brightness'), mkPct('opacity', 'Opacity')),
     section('Audio'),
     pair(mkPct('audio', 'React')),
   ].filter(Boolean));
@@ -1612,8 +1608,8 @@ function sceneMenuItems(sc) {
   return [
     { label: 'Rename', action: () => rename('Scene name', sc.name, (n) => { sc.name = n; }) },
     // The active scene only has something to update after an edit; other scenes can always take the current look.
-    { label: 'Update to current look', action: () => updateScene(sc), disabled: sc.id === state.activeScene && !sceneIsDirty(sc) },
-    { label: canvasPrefs.autoScenes ? 'Restore previous look' : 'Discard unsaved changes', action: () => revertScene(sc), disabled: !revertTarget(sc) },
+    { label: 'Update to Current Look', action: () => updateScene(sc), disabled: sc.id === state.activeScene && !sceneIsDirty(sc) },
+    { label: canvasPrefs.autoScenes ? 'Restore Previous Look' : 'Discard Unsaved Changes', action: () => revertScene(sc), disabled: !revertTarget(sc) },
     {
       label: 'Duplicate',
       action: () => {
@@ -1634,6 +1630,66 @@ function sceneMenuItems(sc) {
       }),
     },
   ];
+}
+
+// ---- Slideshow: play the scenes one after another (Duration per scene, then the crossfade)
+let slideshow = null; // { due: time of the next switch, hold: ms }
+const fmtDuration = (sec) => (sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
+function parseDuration(text) {
+  const t = text.trim().toLowerCase();
+  let m = t.match(/^(\d+):(\d{1,2})$/);
+  if (m) return +m[1] * 60 + +m[2];
+  m = t.match(/^(\d+(?:[.,]\d+)?)\s*(m|min)$/);
+  if (m) return parseFloat(m[1].replace(',', '.')) * 60;
+  return parseFloat(t.replace(',', '.'));
+}
+let slideTimeShown = null;
+function renderSlideTime() {
+  if (slideTimeShown === state.slideTime) return;
+  slideTimeShown = state.slideTime;
+  $('#slide-time').replaceChildren(scrubField({
+    label: 'Duration', value: state.slideTime, min: 4, max: 300, step: 1,
+    format: fmtDuration, parse: parseDuration, presets: [4, 8, 15, 30, 60, 120, 300],
+    apply: (v) => { state.slideTime = v; slideTimeShown = v; },
+  }));
+}
+function startSlideshow() {
+  if (state.scenes.length < 2) { showToast('Add at least two scenes to play a slideshow'); return; }
+  if (selShape() || groupFocused || photoSelected) select(null); // nothing selected while playing
+  slideshow = { due: now() + state.slideTime * 1000 };
+  if (!activeScene()) {
+    recallScene(0, { history: false });
+    slideshow.due = now() + ((state.sceneFade ?? 1) + state.slideTime) * 1000;
+  }
+  updateSlideshowButton();
+}
+function stopSlideshow() {
+  if (!slideshow) return;
+  slideshow = null;
+  document.querySelector('#scene-list .row.playing')?.classList.remove('playing');
+  updateSlideshowButton();
+}
+function updateSlideshowButton() {
+  const b = $('#slide-play');
+  b.textContent = slideshow ? '■ Stop' : '▶ Play';
+  b.classList.toggle('active', !!slideshow);
+  b.title = slideshow ? 'Stop the slideshow' : 'Play the scenes one after another, starting with the current one';
+}
+function tickSlideshow() {
+  if (!slideshow) return;
+  if (state.scenes.length < 2) { stopSlideshow(); return; }
+  const t = now(), hold = state.slideTime * 1000;
+  if (t >= slideshow.due) {
+    const i = state.scenes.indexOf(activeScene());
+    recallScene((i + 1) % state.scenes.length, { history: false });
+    slideshow.due = t + (state.sceneFade ?? 1) * 1000 + hold;
+  }
+  // Progress on the scene that is showing (fills while it is held)
+  const row = document.querySelector('#scene-list .row.active');
+  if (row) {
+    row.classList.add('playing');
+    row.style.setProperty('--p', `${clamp(1 - (slideshow.due - t) / hold, 0, 1) * 100}%`);
+  }
 }
 
 /** Name of the scene being edited, shown just above the output area (plus ⤓ when it has unsaved changes). */
@@ -1743,6 +1799,11 @@ $('#add-group').onclick = () => {
   selectGroup(g.id);
 };
 $('#save-scene').onclick = saveScene;
+$('#slide-play').onclick = () => (slideshow ? stopSlideshow() : startSlideshow());
+// Any interaction in Layers or Scenes (not in the Slideshow panel itself) stops the slideshow.
+document.addEventListener('pointerdown', (e) => {
+  if (slideshow && e.target.closest?.('.panel.left') && !e.target.closest('.slideshow-panel')) stopSlideshow();
+}, true);
 $('#open-output').onclick = openOutput;
 $('#calib').onchange = (e) => setView({ calib: e.target.checked });
 $('#scene-fade').onchange = (e) => change((s) => { s.sceneFade = +e.target.value; }, { rebuild: false });
@@ -1765,7 +1826,7 @@ $('#mic').onclick = async () => {
   } else {
     try { await mic.start(); } catch (err) { alert(`Microphone unavailable: ${err.message}`); }
   }
-  $('#mic').textContent = mic.active ? 'Disable microphone' : 'Enable microphone';
+  $('#mic').textContent = mic.active ? 'Disable Microphone' : 'Enable Microphone';
   $('#mic').classList.toggle('active', mic.active);
 };
 
@@ -1820,7 +1881,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'Escape') { if (mode === 'draw') setMode('select'); else select(null); return; }
   if (k === 'Enter') { if (mode === 'draw') finishPolygon(); else renameSelection(); return; }
   if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteSelection(); return; }
-  if (/^[1-9]$/.test(k)) { recallScene(+k - 1); return; }
+  if (/^[1-9]$/.test(k)) { stopSlideshow(); recallScene(+k - 1); return; }
   switch (k.toLowerCase()) {
     case 'c': setView({ calib: !view.calib }); break;
     case 'g': setView({ testPattern: !view.testPattern }); break;
@@ -1847,11 +1908,11 @@ function setCanvasPref(key, value) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(canvasPrefs)); } catch { /* not persisted */ }
 }
 const canvasMenuItems = () => [
-  { label: 'Show shape names', kbd: 'N', checked: canvasPrefs.names, action: () => setCanvasPref('names', !canvasPrefs.names) },
-  { label: 'Snap to corners and edges', kbd: 'S', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
+  { label: 'Show Shape Names', kbd: 'N', checked: canvasPrefs.names, action: () => setCanvasPref('names', !canvasPrefs.names) },
+  { label: 'Snap to Corners and Edges', kbd: 'S', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
   'sep',
   {
-    label: 'Auto-update scenes', checked: canvasPrefs.autoScenes,
+    label: 'Auto-update Scenes', checked: canvasPrefs.autoScenes,
     action: () => {
       // Restore points from an earlier auto-update period would be out of date after manual stores.
       restorePoints.clear();
@@ -1860,7 +1921,7 @@ const canvasMenuItems = () => [
     },
   },
   'sep',
-  { label: state.refPhoto ? 'Replace reference photo…' : 'Load reference photo…', action: pickPhoto },
+  { label: state.refPhoto ? 'Replace Reference Photo…' : 'Load Reference Photo…', action: pickPhoto },
 ];
 const canvasBtn = $('#canvas-menu');
 canvasBtn.onclick = () => {
@@ -2014,8 +2075,8 @@ function selectPhoto() {
 }
 
 const photoMenuItems = () => [
-  { label: 'Re-align corners', action: realignPhoto },
-  { label: 'Replace photo…', action: pickPhoto },
+  { label: 'Re-align Corners', action: realignPhoto },
+  { label: 'Replace Photo…', action: pickPhoto },
   'sep',
   { label: 'Remove', kbd: '⌫', danger: true, action: removePhoto },
 ];
@@ -2034,7 +2095,7 @@ function photoRow(ph) {
   },
   el('span', { class: 'twisty-space' }),
   icon,
-  el('span', { class: 'name' }, 'Reference photo'),
+  el('span', { class: 'name' }, 'Reference Photo'),
   moreButton('photo', selectPhoto, photoMenuItems),
   eyeButton(ph, 'photo'),
   );
@@ -2051,9 +2112,9 @@ function renderPhotoEditor(box) {
     el('label', { class: 'check' }, gray, ' Grayscale'),
     el('div', { class: 'muted small' }, `Shown in the editor only, never projected. Effects are dimmed while the photo is visible.`),
     el('div', { class: 'row-actions' },
-      el('button', { onclick: realignPhoto }, 'Re-align corners'),
+      el('button', { onclick: realignPhoto }, 'Re-align Corners'),
       el('button', { onclick: pickPhoto }, 'Replace…')),
-    el('div', { class: 'row-actions' }, el('button', { class: 'danger', onclick: removePhoto }, 'Remove photo')),
+    el('div', { class: 'row-actions' }, el('button', { class: 'danger', onclick: removePhoto }, 'Remove Photo')),
   );
   box.querySelectorAll('input[type="range"]').forEach(syncRange);
 }
@@ -2284,6 +2345,7 @@ function frame() {
   }
   updateMediaStatus();
   if (++frameCount % 10 === 0) checkSceneDirty();
+  tickSlideshow();
   drawOverlay();
   placeSceneTag();
 

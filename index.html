@@ -61,7 +61,14 @@
       <section class="scenes">
         <h2>Scenes <button id="save-scene" class="mini" title="Save the current look of all groups as a new scene">+ Scene</button></h2>
         <div id="scene-list" class="list"></div>
-        <label class="field scene-fade" title="Transition when recalling a scene">
+      </section>
+      <section class="slideshow-panel">
+        <h2>Slideshow</h2>
+        <div id="slideshow" class="slideshow">
+          <button id="slide-play" title="Play the scenes one after another, starting with the current one">▶ Play</button>
+          <div id="slide-time"></div>
+        </div>
+        <label class="field scene-fade" title="Transition for every scene change, also when clicking a scene or pressing 1–9">
           <span>Crossfade</span>
           <select id="scene-fade">
             <option value="0">Cut</option>
@@ -95,19 +102,19 @@
             <h3>Editing shapes</h3>
             <dl>
               <dt>Drag</dt><dd>move corner / shape</dd>
-              <dt>⇧ + drag</dt><dd>fine adjust</dd>
-              <dt>⌘ + drag</dt><dd>move without snapping</dd>
+              <dt>⇧ + Drag</dt><dd>fine adjust</dd>
+              <dt>⌘ + Drag</dt><dd>move without snapping</dd>
               <dt>Arrows</dt><dd>nudge 1px (⇧ 10px)</dd>
               <dt>Tab / ⇧Tab</dt><dd>next / previous corner</dd>
-              <dt>Dbl-click edge</dt><dd>add corner</dd>
-              <dt>⌥ + click</dt><dd>remove corner</dd>
+              <dt>Dbl-Click Edge</dt><dd>add corner</dd>
+              <dt>⌥ + Click</dt><dd>remove corner</dd>
               <dt>Q / P</dt><dd>add quad / draw polygon</dd>
               <dt>↩</dt><dd>finish polygon</dd>
-              <dt>⇧ + click</dt><dd>add to / remove from selection</dd>
-              <dt>Drag empty area</dt><dd>select shapes in area</dd>
+              <dt>⇧ + Click</dt><dd>add to / remove from selection</dd>
+              <dt>Drag Empty Area</dt><dd>select shapes in area</dd>
               <dt>⌘A</dt><dd>select all shapes</dd>
-              <dt>Box corners</dt><dd>scale (⇧ proportional, ⌥ from center)</dd>
-              <dt>Round handle</dt><dd>rotate (⇧ 15° steps)</dd>
+              <dt>Box Corners</dt><dd>scale (⇧ proportional, ⌥ from center)</dd>
+              <dt>Round Handle</dt><dd>rotate (⇧ 15° steps)</dd>
             </dl>
           </div>
           <div class="keys-group">
@@ -117,15 +124,15 @@
               <dt>⌫</dt><dd>delete</dd>
               <dt>↩</dt><dd>rename</dd>
               <dt>⌥⌘] / ⌥⌘[</dt><dd>bring to front / send to back</dd>
-              <dt>Right-click</dt><dd>options menu</dd>
+              <dt>Right-Click</dt><dd>options menu</dd>
             </dl>
           </div>
           <div class="keys-group">
             <h3>View</h3>
             <dl>
-              <dt>Pinch / ⌘ scroll</dt><dd>zoom</dd>
+              <dt>Pinch / ⌘ Scroll</dt><dd>zoom</dd>
               <dt>⌘= / ⌘− / ⌘0</dt><dd>zoom in / out / fit</dd>
-              <dt>Scroll / Space drag</dt><dd>pan</dd>
+              <dt>Scroll / Space Drag</dt><dd>pan</dd>
               <dt>N</dt><dd>show / hide shape names</dd>
               <dt>S</dt><dd>snapping on / off</dd>
             </dl>
@@ -160,10 +167,10 @@
     <aside class="panel right">
       <section>
         <h2>Output</h2>
-        <button id="open-output" class="primary wide">Open output window</button>
+        <button id="open-output" class="primary wide">Open Output Window</button>
         <div id="output-status" class="muted small status">Not connected — preview only</div>
-        <label class="check"><input type="checkbox" id="calib"> Calibration overlay <kbd>C</kbd></label>
-        <label class="check"><input type="checkbox" id="test-pattern"> Test pattern <kbd>G</kbd></label>
+        <label class="check"><input type="checkbox" id="calib"> Calibration Overlay <kbd>C</kbd></label>
+        <label class="check"><input type="checkbox" id="test-pattern"> Test Pattern <kbd>G</kbd></label>
         <label class="check"><input type="checkbox" id="blackout"> Blackout <kbd>B</kbd></label>
         <label class="field"><span>Master</span><input type="range" id="master" min="0" max="1" step="0.01"></label>
       </section>
@@ -181,7 +188,7 @@
 
       <section>
         <h2>Audio</h2>
-        <button id="mic" class="wide">Enable microphone</button>
+        <button id="mic" class="wide">Enable Microphone</button>
         <div class="meter"><div id="meter-fill"></div></div>
       </section>
 

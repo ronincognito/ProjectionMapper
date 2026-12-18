@@ -37,7 +37,8 @@ export function quadAt(cx, cy, w, h) {
 export function defaultProject() {
   const edges = makeGroup('Edges', 'tracer', '#00e5ff', '#ff2bd6');
   const faces = makeGroup('Faces', 'pulse', '#ff2bd6', '#00e5ff');
-  return {
+  // Through normalizeProject, so a new project gets every default (crossfade, slideshow duration, …).
+  return normalizeProject({
     version: 1,
     master: 1,
     tempo: { bpm: 120, origin: now() },
@@ -47,7 +48,7 @@ export function defaultProject() {
       makeShape(quadAt(0.7, 0.5, 0.25, 0.4), faces.id, 'Shape 2'),
     ],
     scenes: [],
-  };
+  });
 }
 
 /**
@@ -97,6 +98,7 @@ export function normalizeProject(p) {
     scenes: Array.isArray(p.scenes) ? p.scenes : [],
     activeScene: null,
     sceneFade: typeof p.sceneFade === 'number' ? p.sceneFade : 1, // crossfade time (s) when recalling a scene
+    slideTime: typeof p.slideTime === 'number' ? Math.min(300, Math.max(4, p.slideTime)) : 10, // slideshow: seconds per scene
   };
   if (out.scenes.some((sc) => sc.id === p.activeScene)) out.activeScene = p.activeScene;
   if (!out.groups.length) out.groups.push(makeGroup('Group 1'));
