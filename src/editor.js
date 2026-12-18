@@ -2520,7 +2520,7 @@ function drawOverlay() {
   }
 }
 
-const beatDot = $('#beat-dot');
+const beatDots = [...document.querySelectorAll('#beat-dots i')]; // beats 1–4 of the bar
 // Level meters: 16-segment LED strips with a peak-hold segment. Collapsible (remembered per browser).
 const SEGMENTS = 16, PEAK_HOLD = 300, PEAK_FALL = 40; // ms
 const metersBox = $('#meters-box');
@@ -2573,15 +2573,16 @@ function frame() {
   drawOverlay();
   placeSceneTag();
 
+  // One dot per beat of the bar: the current one flashes on the beat, then fades out quickly; the downbeat (white) also swells.
   const beat = Math.floor(beats);
+  const cur = beatDots[((beat % 4) + 4) % 4];
   if (beat !== lastBeat) {
     lastBeat = beat;
-    beatDot.classList.toggle('downbeat', ((beat % 4) + 4) % 4 === 0);
+    for (const d of beatDots) if (d !== cur) { d.style.opacity = ''; d.style.transform = ''; }
   }
-  // Flash on the beat, then fade out quickly; the downbeat (white) also swells.
   const env = Math.pow(1 - (beats - beat), 4);
-  beatDot.style.opacity = (0.2 + 0.8 * env).toFixed(2);
-  beatDot.style.transform = beatDot.classList.contains('downbeat') ? `scale(${(1 + 0.6 * env).toFixed(2)})` : '';
+  cur.style.opacity = (0.2 + 0.8 * env).toFixed(2);
+  if (cur === beatDots[0]) cur.style.transform = `scale(${(1 + 0.6 * env).toFixed(2)})`;
   updateMeters(levels);
   requestAnimationFrame(frame);
 }

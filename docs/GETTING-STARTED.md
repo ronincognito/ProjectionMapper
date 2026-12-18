@@ -153,7 +153,7 @@ Effects belong to **groups**, not to single shapes: every shape in a group shows
    - **Mix:** **Blend** sets how the group combines with the groups below it (Add for overlapping light, Multiply as a colour filter). **Brightness** and **Opacity** set its strength.
    - **Audio:** see section 12.
 
-   ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail; Mix section with Blend, Brightness and Opacity; Audio section with React To and Amount.](guide/properties.png)
+   ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail; Mix section with Blend, Brightness and Opacity; Audio section with React To Bass and Amount 75%.](guide/properties.png)
 
 4. The order in Layers matters: groups higher in the list are drawn on top of the ones below.
 5. The **eye icon** hides a group or shape. Right-click any row for more options.
@@ -191,7 +191,7 @@ Most effects move **in beats**: a Pulse flashes on every beat, a Chase steps per
 ### Setting the tempo by hand
 - Type the **BPM**, or **tap** it: press **T** in time with the music, starting on the first beat of a bar ("the one").
 - Press **R** (or ⟲) exactly on "the one" to set the **downbeat**. This also corrects drift if the tempo was slightly off.
-- The dot next to the BPM blinks on every beat and swells on the downbeat, so you can check it against the music.
+- The four dots next to the BPM count the beats of the bar: each one blinks on its beat, and the larger white one swells on the downbeat (the one), so you can check it against the music.
 
 ### Getting sound into the app
 The **Audio** panel chooses where the sound comes from (*Input*) and turns it on (**Enable Audio Input**):

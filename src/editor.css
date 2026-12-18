@@ -279,8 +279,9 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 
 .tempo { display: flex; align-items: center; gap: 6px; }
 .tempo input { width: 70px; }
-.beat-dot { width: 7px; height: 7px; border-radius: 50%; background: #fb923c; margin-right: auto; opacity: .2; }
-.beat-dot.downbeat { background: #fff; }
+.beat-dots { display: flex; align-items: center; gap: 5px; margin-right: auto; }
+.beat-dots i { width: 5px; height: 5px; border-radius: 50%; background: #fb923c; opacity: .2; }
+.beat-dots i.downbeat { width: 8px; height: 8px; background: #fff; }
 
 .auto-tempo { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .auto-tempo .check { margin: 0; }
