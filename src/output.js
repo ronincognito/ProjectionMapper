@@ -15,12 +15,13 @@ let project = loadProject(); // show the last saved project even before the edit
 let view = { calib: false, testPattern: false, blackout: false, selectedId: null, selectedVertex: -1 };
 const pattern = document.getElementById('pattern');
 const pctx = pattern.getContext('2d');
-let energy = 0;
+let energy = null; // microphone level from the editor; null = no microphone (React has no effect)
+let audioAt = 0;
 
 channel.on((msg) => {
   if (msg.type === 'state') project = msg.state;
   else if (msg.type === 'view') view = msg.view;
-  else if (msg.type === 'audio') energy = msg.energy;
+  else if (msg.type === 'audio') { energy = msg.energy; audioAt = performance.now(); }
 });
 
 function reportSize() {
@@ -70,6 +71,8 @@ function drawPattern() {
 function frame() {
   if (project) {
     media.sync(project);
+    // The editor sends the level every frame while the mic is on; if that stops (editor closed or reloaded), treat it as off.
+    if (energy != null && performance.now() - audioAt > 1000) energy = null;
     renderer.render(project, { beats: beatsAt(project.tempo), audio: energy }, view, media);
   }
   drawPattern();

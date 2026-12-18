@@ -8,12 +8,12 @@ export const MAX_VERTS = 32;
 // `uses` lists the group settings the effect reads: A / B (colors), speed, width (line width).
 /** Group blend modes: how a group's light combines with the layers below it (WebGL blend equations). */
 export const BLEND_MODES = [
-  { id: 'normal', name: 'Normal', desc: 'Covers the layers below.' },
-  { id: 'add', name: 'Add', desc: 'Adds its light to the layers below, like two projectors overlapping.' },
-  { id: 'screen', name: 'Screen', desc: 'Brightens the layers below, softer than Add (never clips).' },
-  { id: 'lighten', name: 'Lighten', desc: 'Keeps the brighter of this group and the layers below.' },
-  { id: 'multiply', name: 'Multiply', desc: 'Tints and darkens the layers below; invisible over black. Good as a color filter or mask.' },
-  { id: 'darken', name: 'Darken', desc: 'Keeps the darker of this group and the layers below; invisible over black.' },
+  { id: 'normal', name: 'Normal', desc: 'Covers the groups below.' },
+  { id: 'add', name: 'Add', desc: 'Adds its light to the groups below, like two projectors overlapping.' },
+  { id: 'screen', name: 'Screen', desc: 'Brightens the groups below, softer than Add (never clips).' },
+  { id: 'lighten', name: 'Lighten', desc: 'Keeps the brighter of this group and the groups below.' },
+  { id: 'multiply', name: 'Multiply', desc: 'Tints and darkens the groups below; invisible over black. Good as a color filter or mask.' },
+  { id: 'darken', name: 'Darken', desc: 'Keeps the darker of this group and the groups below; invisible over black.' },
 ];
 
 export const EFFECTS = [
@@ -127,7 +127,7 @@ void main() {
   float b = uBeats * uSpeed;
   float ph = fract(b);
   float bw = max(uBorder * uRes.y / 1080.0, 1.0);
-  float edge = smoothstep(bw, bw * 0.5, minD);
+  float edge = clamp(bw - minD + 0.5, 0.0, 1.0); // solid over the full line width, 1 px anti-aliased inner edge
   vec3 col = vec3(0.0);
 
   if (uEffect == 0) {            // solid

@@ -299,6 +299,7 @@ export class Renderer {
     // 960 is divisible by every speed/period combination used by the effects.
     gl.uniform1f(u.uBeats, ((frame.beats % 960) + 960) % 960);
     gl.uniform1f(u.uAudio, frame.audio || 0);
+    const audioOn = frame.audio != null; // null = no microphone: audio reactivity is off
     gl.uniform1f(u.uMaster, view.blackout ? 0 : project.master);
 
     // Layer order: first group / first shape in the list is in front.
@@ -375,7 +376,7 @@ export class Renderer {
       gl.uniform3fv(u.uColB, hexToRgb(g.colorB));
       gl.uniform1f(u.uSpeed, g.speed);
       gl.uniform1f(u.uIntensity, g.intensity);
-      gl.uniform1f(u.uAudioAmt, g.audio);
+      gl.uniform1f(u.uAudioAmt, audioOn ? g.audio : 0);
       gl.uniform1f(u.uBorder, g.border);
       gl.uniform1f(u.uTail, g.tail ?? 0.35);
       // Blend mode and opacity. The calibration overlay always draws normally so its marks stay visible.

@@ -985,10 +985,10 @@ function scrubField(o) {
   let v = o.value, before = null, startV = v;
   const decimals = step * scale < 1 ? 1 : 0;
   const fmt = o.format || ((x) => `${(x * scale).toFixed(decimals)}${unit}`);
-  const label = el('span', { class: 'scrub-label', title: 'Drag to change (⇧ for fine steps)' }, o.label);
+  const label = el('span', { class: 'scrub-label' }, o.label);
   const input = el('input', { type: 'text', class: 'scrub-value', value: fmt(v), spellcheck: false, autocomplete: 'off' });
   const presetBtn = o.presets?.length ? el('button', { class: 'scrub-presets', title: 'Presets', tabindex: -1 }, '▾') : null;
-  const wrap = el('div', { class: 'scrub' }, label, input, presetBtn);
+  const wrap = el('div', { class: 'scrub', title: o.hint || '' }, label, input, presetBtn); // hint: what the value does
 
   const set = (nv) => {
     nv = +clamp(Math.round(nv / step) * step, min, max).toFixed(6);
@@ -1066,8 +1066,8 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   try { sel.showPicker(); } catch { sel.focus(); }
 });
-const pctField = (label, value, apply, min = 0) => scrubField({
-  label, value, min, max: 1, step: 0.01, scale: 100, unit: '%', presets: PCT_PRESETS.filter((p) => p >= min), apply,
+const pctField = (label, value, apply, min = 0, hint = '') => scrubField({
+  label, value, hint, min, max: 1, step: 0.01, scale: 100, unit: '%', presets: PCT_PRESETS.filter((p) => p >= min), apply,
 });
 
 function syncControls() {
@@ -1376,6 +1376,9 @@ function liveField(input, apply) {
   return input;
 }
 
+/** Tooltip on a field: what the setting does. */
+const hinted = (node, hint) => Object.assign(node, { title: hint });
+
 function field(label, control, extra) {
   return el('label', { class: 'field' }, el('span', {}, label), control, extra);
 }
@@ -1488,7 +1491,7 @@ function renderGroupEditor() {
     const input = liveField(el('input', { type: 'color', value: g[key] }), (i) => { g[key] = i.value; contrast(i.value); });
     return el('label', { class: 'swatch', title: `Color ${letter}` }, input, letterEl);
   };
-  const mkPct = (key, label) => pctField(label, g[key] ?? 1, (v) => { g[key] = v; });
+  const mkPct = (key, label, hint) => pctField(label, g[key] ?? 1, (v) => { g[key] = v; }, 0, hint);
   const pair = (...nodes) => (nodes.some(Boolean) ? el('div', { class: 'scrub-row' }, ...nodes.filter(Boolean)) : null);
   const mkSelect = (key, options) => liveField(
     el('select', {}, options.map(([v, label]) => el('option', { value: v, selected: v === g[key] }, label))),
@@ -1497,21 +1500,21 @@ function renderGroupEditor() {
 
   const specific = isVideo
     ? [
-      field('Source', sourceSelect(g)),
+      hinted(field('Source', sourceSelect(g)), 'Where the video comes from: a video file, or a camera or capture device.'),
       el('div', { class: 'muted small media-status', id: 'media-status' }, media.status(g.media)),
-      field('Fit', mkSelect('fit', FITS)),
-      field('Mapping', mkSelect('span', SPANS)),
-      field('Beat Effect', videoFxSel),
+      hinted(field('Fit', mkSelect('fit', FITS)), 'How the video fills the shape: crop it to fill, fit it with black bars, or stretch it.'),
+      hinted(field('Mapping', mkSelect('span', SPANS)), 'Each Shape: the video plays in every shape, following its perspective. Across Group: one video spread over all shapes of the group.'),
+      hinted(field('Beat Effect', videoFxSel), 'An effect on the beat on top of the video: Pulse flashes and fades, Strobe switches on and off.'),
       ...(g.videoFx && g.videoFx !== 'none' ? [
-        field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; })),
-        pair(mkPct('fxDepth', 'Depth')),
+        hinted(field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; })), 'How often the beat effect fires: 1× on every beat, 2× twice per beat, 0.5× every other beat.'),
+        pair(mkPct('fxDepth', 'Depth', 'How strongly the beat effect darkens the video between beats.')),
       ] : []),
     ]
     : [
       ...[[
         usedBy('A', swatch('colorA', 'A')),
         usedBy('B', swatch('colorB', 'B')),
-        usedBy('speed', field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; }))),
+        usedBy('speed', hinted(field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; })), 'Speed relative to the tempo: at 1× the effect follows the beat, 2× goes twice as fast, 0.5× half as fast.')),
       ].filter(Boolean)].filter((row) => row.length).map((row) => el('div', { class: 'color-row' }, ...row)),
     ];
 
@@ -1519,20 +1522,26 @@ function renderGroupEditor() {
   box.replaceChildren(...[
     // What the light looks like
     section('Effect'),
-    field('Style', effectSel),
+    Object.assign(field('Style', effectSel), { title: 'What the group shows: a fill, an outline or an animated pattern. Each style has its own settings below.' }),
     el('div', { class: 'muted small', id: 'effect-desc' }, effect?.desc || ''),
     ...specific,
     isVideo ? null : pair(
-      usedBy('width', scrubField({ label: 'Line Width', value: g.border, min: 1, max: 40, step: 1, unit: 'px', presets: [1, 2, 4, 8, 16], apply: (v) => { g.border = v; } })),
-      effect?.uses?.includes('tail') ? scrubField({ label: 'Tail', value: g.tail ?? 0.35, min: 0.05, max: 0.95, step: 0.01, scale: 100, unit: '%', presets: [0.1, 0.25, 0.5, 0.75, 0.95], apply: (v) => { g.tail = v; } }) : null,
+      usedBy('width', scrubField({ label: 'Line Width', hint: 'Thickness of the lines, in pixels on a 1080p output (scales with the projector resolution).', value: g.border, min: 1, max: 40, step: 1, unit: 'px', presets: [1, 2, 4, 8, 16], apply: (v) => { g.border = v; } })),
+      effect?.uses?.includes('tail') ? scrubField({ label: 'Tail', hint: 'Length of the light\'s tail, as a share of the shape\'s outline.', value: g.tail ?? 0.35, min: 0.05, max: 0.95, step: 0.01, scale: 100, unit: '%', presets: [0.1, 0.25, 0.5, 0.75, 0.95], apply: (v) => { g.tail = v; } }) : null,
     ),
     // How strongly it ends up in the result, and how it combines with the groups below
     section('Mix'),
-    field('Blend', liveField(el('select', { title: BLEND_MODES.map((m) => `${m.name}: ${m.desc}`).join('\n') },
-      BLEND_MODES.map((m) => el('option', { value: m.id, selected: m.id === (g.blend || 'normal') }, m.name))), (i) => { g.blend = i.value; })),
-    pair(mkPct('intensity', 'Brightness'), mkPct('opacity', 'Opacity')),
+    Object.assign(field('Blend', liveField(el('select', {},
+      BLEND_MODES.map((m) => el('option', { value: m.id, selected: m.id === (g.blend || 'normal') }, m.name))), (i) => { g.blend = i.value; })), {
+      title: ['How this group combines with the groups below it in the list.', '', ...BLEND_MODES.map((m) => `${m.name}: ${m.desc}`)].join('\n'),
+    }),
+    pair(
+      mkPct('intensity', 'Brightness', 'How bright the group is. A dimmed group still covers the groups below it.'),
+      mkPct('opacity', 'Opacity', 'How much of the groups below shows through. At 100% they are covered completely.'),
+    ),
     section('Audio'),
-    pair(mkPct('audio', 'React')),
+    pair(mkPct('audio', 'React', 'How strongly the group follows the music: louder is brighter, quiet is darker. Needs the microphone.')),
+    mic.active ? null : el('div', { class: 'muted small' }, 'No effect while the microphone is off.'),
   ].filter(Boolean));
   box.querySelectorAll('input[type="range"]').forEach(syncRange);
 }
@@ -1648,7 +1657,7 @@ function renderSlideTime() {
   if (slideTimeShown === state.slideTime) return;
   slideTimeShown = state.slideTime;
   $('#slide-time').replaceChildren(scrubField({
-    label: 'Duration', value: state.slideTime, min: 4, max: 300, step: 1,
+    label: 'Duration', hint: 'How long each scene stays before the slideshow moves on (the crossfade comes after it).', value: state.slideTime, min: 4, max: 300, step: 1,
     format: fmtDuration, parse: parseDuration, presets: [4, 8, 15, 30, 60, 120, 300],
     apply: (v) => { state.slideTime = v; slideTimeShown = v; },
   }));
@@ -1832,12 +1841,13 @@ $('#new-project').onclick = () => { if (confirm('Start a new project? (You can u
 $('#mic').onclick = async () => {
   if (mic.active) {
     mic.stop();
-    channel.send('audio', { energy: 0 });
+    channel.send('audio', { energy: null }); // no microphone: React has no effect
   } else {
     try { await mic.start(); } catch (err) { alert(`Microphone unavailable: ${err.message}`); }
   }
   $('#mic').textContent = mic.active ? 'Disable Microphone' : 'Enable Microphone';
   $('#mic').classList.toggle('active', mic.active);
+  renderPanels(); // the React hint depends on the microphone
 };
 
 window.addEventListener('keydown', (e) => {
@@ -2113,7 +2123,7 @@ function photoRow(ph) {
 
 function renderPhotoEditor(box) {
   const ph = state.refPhoto;
-  const opacity = el('div', { class: 'scrub-row' }, pctField('Opacity', ph.opacity, (v) => { ph.opacity = v; }, 0.1));
+  const opacity = el('div', { class: 'scrub-row' }, pctField('Opacity', ph.opacity, (v) => { ph.opacity = v; }, 0.1, 'How visible the photo is behind the shapes (editor only).'));
   const gray = el('input', { type: 'checkbox', checked: ph.gray });
   gray.addEventListener('change', () => change(() => { ph.gray = gray.checked; }));
   box.replaceChildren(
@@ -2347,7 +2357,7 @@ function frame() {
   const ph = state.refPhoto;
   const showPhoto = !!(ph && !ph.hidden && photoBitmap && photoBitmapId === ph.id);
   if (!align) {
-    renderer?.render(state, { beats, audio: energy }, {
+    renderer?.render(state, { beats, audio: mic.active ? energy : null }, {
       ...view, calib: false, blackout: false,
       photo: showPhoto ? { H: squareToQuad(ph.corners), opacity: ph.opacity, gray: ph.gray } : null,
       dim: showPhoto ? PHOTO_DIM : 1,
