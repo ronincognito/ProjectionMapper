@@ -1,0 +1,208 @@
+# Getting started
+
+This guide takes you from nothing to a mapped, music-driven projection, in the order that works best. Expect 30–60 minutes for a first setup. Most of that time goes into aiming the projector and drawing shapes.
+
+What you need:
+- **A Mac with Google Chrome.** Other browsers can't place the output window on the projector by themselves.
+- **A projector**, preferably connected with an **HDMI cable** (or a USB-C/Thunderbolt adapter). AirPlay works, but often at a lower resolution and frame rate (e.g. 1280×720 at 30 Hz) and with noticeable delay.
+- **A phone camera** for the reference photo.
+- Optional: music from Spotify or another app on the same Mac, for tempo and audio reactions.
+
+---
+
+## 1. Install and start the app
+
+The app runs in Chrome from a small local web server. It installs nothing on your system, and it is only reachable from your own Mac.
+
+1. Get the code (once):
+   ```sh
+   git clone https://github.com/ronincognito/ProjectionMapper.git
+   cd ProjectionMapper
+   ```
+   Or download it as a ZIP from GitHub and unpack it.
+2. Start it:
+   ```sh
+   ./run.sh
+   ```
+   This starts the server on `http://127.0.0.1:8765` and opens Chrome. Python 3 comes with macOS; if `run.sh` asks to install the command line tools, accept.
+3. Keep the terminal window open while you work. Close it, or press Ctrl+C, to stop the server.
+
+Your project saves automatically in the browser. Use **Export** in the top bar now and then to keep a copy as a file. **Import…** loads it again, also on another computer.
+
+## 2. Connect the projector and extend your screen
+
+1. Connect the projector and switch it on.
+2. Open **System Settings → Displays**. The projector appears as a second display.
+3. Make sure it is **extended**, not mirrored. If both screens show the same picture, choose the projector and set *Use as* to **Extended display**.
+4. Set the projector's resolution to its **native resolution**, the one marked *(default)*. Many projectors, like the HY320Pro, are 1920×1080. Scaled resolutions make edges soft.
+5. Optional: click *Arrange…* and drag the projector to the side where it physically stands. That makes moving the mouse between the screens intuitive.
+
+> If macOS switches the projector to a lower resolution over AirPlay, use HDMI if you can. The difference is clearly visible in fine lines.
+
+## 3. Open the output window on the projector
+
+1. In the app's **Output** panel (bottom right), click **Open Output Window**.
+2. The first time, Chrome asks for permission to manage windows on all your screens. Click **Allow**. The output window then opens directly on the projector.
+   - Without permission, or in another browser, it opens as a small window on your main screen. Drag it onto the projector yourself.
+3. Click inside the output window and press **F**, or double-click it, to make it fullscreen.
+4. Check the status under the button: **Output connected · 1920×1080 · fullscreen** (in green) means all is well. If it turns orange (*Output not fullscreen*), click the projector image and press **F** again.
+
+Good to know:
+- The output window only shows what the editor sends it. Do all the work in the editor; the output follows live.
+- Clicking **Open Output Window** again while it's open brings it to the front without reloading it.
+- Opening a file dialog (for example to choose a video) can make macOS drop the output out of fullscreen. Click the projector image and press **F** to fix it.
+- Settings that rarely change (shape names, snapping, scene auto-update, the reference photo) are in the **settings menu** (the sliders icon in the top bar).
+
+## 4. Show the test pattern and position the projector
+
+1. Turn on **Test Pattern** in the Output panel, or press **G**. The projector shows a grid with corner markers, a center cross, a circle and the output resolution.
+2. Place the projector so the image covers everything you want to project onto, with a little margin.
+   - The circle should look round on a wall facing the projector; an oval means the aspect ratio or keystone is off. Turn off the projector's own keystone correction if you can: it costs sharpness, and the shapes correct perspective anyway.
+   - Keep it as straight-on as practical. Moderate angles are no problem, because shapes are drawn in perspective.
+   - Fix the projector in place (tape, a stand). **Every move after this point means redoing the alignment.**
+3. Focus the projector on the grid lines, ideally on the surfaces that matter most.
+4. Leave the test pattern on for the next step.
+
+## 5. Take a reference photo
+
+The reference photo lets you draw shapes on screen instead of on the wall. It works best when the camera sees the scene exactly the way the projector does.
+
+1. With the test pattern still projected, take a photo **from as close to the projector's lens as possible**: hold the phone right next to it or just above it, aiming the same way.
+   - Even a small offset makes objects in front of the wall (furniture, frames, door posts) shift relative to the projected image. Close to the lens, that offset almost disappears.
+   - Make sure all four corners of the projected test pattern are in the photo.
+   - Use the normal 1× lens. Wide-angle lenses distort straight lines.
+   - Dim the room a bit so the grid is clearly visible, but keep enough light to recognise the surfaces.
+2. Send the photo to the Mac (AirDrop, Photos) as **JPEG or PNG**. HEIC photos from an iPhone can't be read by Chrome. Share or export them as JPEG, or set the iPhone camera to *Most Compatible*.
+
+## 6. Add the photo and align its corners
+
+1. Load the photo with **Load Reference Photo…** in the settings menu, or simply **drop the file on the stage**.
+2. The app looks for the four corners of the projected test pattern in the photo and shows them.
+   - **Found:** check that each corner marker sits exactly on a corner of the projected test pattern.
+   - **Not found:** drag the four markers onto the corners yourself.
+   - Zoom in for precision: pinch, ⌘-scroll, or the zoom buttons. Pan by scrolling or holding Space while dragging.
+3. Click **Done**. The photo is now warped into the projector's view and sits behind the shapes as the **Reference Photo** at the bottom of the Layers panel.
+4. Select the photo row to set its **opacity** and to show it in **grayscale**. Grayscale makes coloured shapes easier to see.
+
+The photo is only visible in the editor, never on the projector. To redo the corners later, right-click the photo row and choose **Re-align Corners**. **Replace Photo…** loads a new one after you move the projector.
+
+You can now turn off the test pattern (**G**).
+
+## 7. Create shapes for the surfaces
+
+Every surface you want to light (a wall, a door, a window, a painting, a box) gets its own shape.
+
+1. Choose a shape in the toolbar above the stage:
+   - **Quad** (**Q**): a four-cornered shape. The most useful one: walls, doors, frames and boxes are quads in perspective.
+   - **Circle** and **Triangle**.
+   - **Polygon** (**P**): click corner by corner, press **↩** to finish. For irregular surfaces.
+2. Drag the shape's **corners** onto the corners of the surface in the photo. Drag **inside** the shape to move it as a whole.
+3. Useful while drawing:
+   - Corners **snap** to other shapes' corners and edges, so neighbouring surfaces share an edge without gaps. Hold **⌘** to place freely, or press **S** to turn snapping off.
+   - **Double-click an edge** to add a corner, **⌥-click** a corner to remove it.
+   - **⇧-drag** for fine adjustment, **arrow keys** to nudge by 1 px (⇧ for 10 px), **Tab** to step through a shape's corners.
+   - Select several shapes with **⇧-click** or by dragging across an empty area. Then move, rotate (round handle) or scale (box corners) them together.
+   - **⌘D** duplicates, **⌫** deletes, **⌘Z** undoes.
+4. Give shapes recognisable names (double-click the name in Layers, or select it and press **↩**). Press **N** to show the names on the stage.
+
+## 8. Fine-tune on the real projection
+
+The photo is never perfect, so finish the shapes while looking at the wall.
+
+1. Turn on **Calibration Overlay** (**C**). The projector now shows every shape's outline, with the selected shape highlighted.
+2. Select a shape and adjust its corners while watching the projection, not the screen. Use **⇧-drag** and the **arrow keys** for the last pixels.
+3. Lower the reference photo's opacity, or hide it with the eye icon, if it distracts.
+4. Turn the calibration overlay off (**C**) when everything lines up.
+
+## 9. Add effects and organise groups
+
+Effects belong to **groups**, not to single shapes: every shape in a group shows the group's effect. That makes it easy to change many surfaces at once.
+
+1. In the **Layers** panel, click **+ Group** to make a group. It appears above the selected group, or at the top.
+2. Drag shapes into groups: for example *Walls*, *Door and Windows*, *Art*.
+3. Select a group (or one of its shapes) to edit it in the **Properties** panel (top right):
+   - **Effect → Style:** Solid, Gradient, Pulse, Strobe, Scan Line, Outline, Outline Glow, Edge Tracer, Rainbow, Stripes, Rings, Alternate A/B, Chase or Video. The line under the menu explains each one.
+   - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them.
+   - **Mix:** **Blend** sets how the group combines with the groups below it (Add for overlapping light, Multiply as a colour filter). **Brightness** and **Opacity** set its strength.
+   - **Audio:** see section 12.
+4. The order in Layers matters: groups higher in the list are drawn on top of the ones below.
+5. The **eye icon** hides a group or shape. Right-click any row for more options.
+
+Number fields work like a slider: **drag the label** to change the value (⇧ for fine steps), **click the value** to type one, or use the **▾** for common values.
+
+**Video:** choose the *Video* style, then a video file or a camera. Cameras include capture cards, iPhone Continuity Camera and virtual cameras such as OBS, which can bring in any app or screen. *Mapping* chooses between one video per shape (following its perspective) and one video spread across the whole group.
+
+## 10. Create scenes
+
+A **scene** stores the look of every group (effect, colours, speed, blend…) and which shapes are visible. Switching scenes changes the whole show at once.
+
+1. Set up a look and click **+ Scene** in the Scenes panel. Rename it with **Rename** in its menu (**···** or right-click).
+2. Change the look, and click **+ Scene** again for the next one. Make as many as you like.
+3. Recall a scene by clicking it, or with keys **1–9** (in list order). Drag scenes to reorder them.
+4. **Editing a scene:** recall it and change things. The scene name above the stage and the scene row show a **⤓** icon: click it to store the changes in the scene.
+   - If you switch scenes before storing, the changes stay with that scene as a draft until you store them or choose **Discard Unsaved Changes** in the scene's menu (**···** or right-click).
+   - Prefer every change to be saved straight into the active scene? Turn on **Auto-update Scenes** in the settings menu. **Restore Previous Look** in the scene's menu then undoes your latest editing visit.
+
+## 11. Slideshow
+
+The **Slideshow** panel (bottom left) plays the scenes one after another.
+
+1. **Duration:** how long each scene stays, from 4 seconds to 5 minutes. Drag the label, type a value (like `30`, `1:30` or `2m`) or pick one from **▾**.
+2. **Crossfade:** how scene changes blend, from **Cut** to several seconds. This applies to every scene change, also when you click a scene or press 1–9.
+3. Click **▶ Play**. The slideshow starts with the current scene and loops through the list. The playing scene shows its progress in the list.
+4. It stops when you click **■ Stop**, select something in Layers or the scene list, click on the stage, or press 1–9. That way you can take over by hand at any moment.
+
+## 12. Tempo and audio
+
+Most effects move **in beats**: a Pulse flashes on every beat, a Chase steps per beat, a Strobe follows the tempo. The **Tempo** panel sets those beats.
+
+### Setting the tempo by hand
+- Type the **BPM**, or **tap** it: press **T** in time with the music, starting on the first beat of a bar ("the one").
+- Press **R** (or ⟲) exactly on "the one" to set the **downbeat**. This also corrects drift if the tempo was slightly off.
+- The dot next to the BPM blinks on every beat and swells on the downbeat, so you can check it against the music.
+
+### Getting sound into the app
+The **Audio** panel chooses where the sound comes from (*Input*) and turns it on (**Enable Audio Input**):
+- **Microphone:** listens to the room. Simple, but also picks up voices and noise.
+- **The Mac's own sound** (Spotify, a browser, any app): cleaner and more reliable. Set it up once:
+  1. Install the free [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) virtual audio device (`brew install blackhole-2ch`, or the installer on its site). If it doesn't show up afterwards, restart the audio system with `sudo killall coreaudiod` or restart the Mac.
+  2. Open **Audio MIDI Setup**, click **+**, choose **Create Multi-Output Device**, and tick your speakers or headphones plus **BlackHole 2ch**. Keep your speakers as the primary (top) device, and tick *Drift Correction* for BlackHole.
+  3. In **System Settings → Sound → Output**, choose the Multi-Output Device. You hear the music as usual and BlackHole carries a copy.
+  4. In the app, choose **BlackHole 2ch** as the *Input* and click **Enable Audio Input**.
+
+  A Multi-Output Device has no macOS volume control, so set the volume in Spotify or on your speakers. Switch the sound output back when you're done.
+
+Click **Levels** to show or hide the meters for **Bass**, **Mid** and **Highs**.
+
+### Auto Tempo
+Turn on **Auto Tempo** in the Tempo panel to have the tempo follow the music:
+- It listens for a few seconds and only changes the tempo once it has found a **clear, steady beat** (status **Locked**, in green).
+- While the beat is unclear (an intro, a break, a fade-out) it keeps the current tempo (**Holding**, or **No Clear Beat** if it never locked). Hover over the status for details.
+- A new song's tempo is picked up a few seconds after it starts.
+- It finds the beat, but not which beat is "the one". Press **R** once on the one; Auto Tempo keeps it from then on.
+- Typing a BPM or tapping turns Auto Tempo off, so you can always take over by hand.
+- Very fast music (above about 150 BPM, such as drum & bass) may be followed at half tempo.
+
+### Audio reactions per group
+In a group's Properties, the **Audio** section makes the group follow the music directly, on top of the tempo:
+- **React To:** **Bass** (kick and bass line: pulses on the beat), **Mid** (vocals, snare, synths) or **Highs** (hi-hats and cymbals: fast flicker).
+- **Amount:** how strongly it follows. At 100% the group is dark when that part of the music is quiet and at full brightness on every hit. At 50% it moves between half and full brightness.
+
+Each band adapts to the loudness of the song by itself, so this works for quiet and loud music alike. Give different groups different bands, for example the walls pulsing with the bass and the window frames flickering with the hi-hats.
+
+---
+
+## Quick reference
+
+| Key | Action |
+|---|---|
+| **G** / **C** / **B** | Test pattern / calibration overlay / blackout |
+| **Q** / **P** | Add quad / draw polygon (↩ to finish) |
+| **⇧-drag**, **arrows** | Fine adjustment, nudge 1 px (⇧ 10 px) |
+| **⌘-drag** | Move without snapping |
+| **⌘D** / **⌫** / **⌘Z** | Duplicate / delete / undo |
+| **1–9** | Recall scene |
+| **T** / **R** | Tap tempo / downbeat now |
+| **F** (in the output window) | Fullscreen |
+
+The **Keys** button at the bottom left of the stage lists all shortcuts.
