@@ -38,6 +38,12 @@ let selectedGroupId = state.groups[0].id;
 let groupFocused = false; // true when the group itself was clicked (so Delete targets the group)
 let photoSelected = false; // the reference photo row is selected
 let activeSceneDirty = false; // live look differs from the active scene
+// Safety nets for scene edits, kept while the editor is open (not saved in the project):
+// - drafts: unsaved edits parked with a scene when switching away from it (auto-update off)
+// - restorePoints: a scene's stored look from before its latest editing visit (auto-update on)
+const sceneDrafts = new Map();
+const restorePoints = new Map();
+let visitEdited = null; // id of the scene already edited during the current visit
 
 // The active scene (last recalled / saved / updated) lives in the project state,
 // so undo and redo restore it together with the look it belongs to.
@@ -897,26 +903,58 @@ function showToast(text, action) {
   node.addEventListener('pointerleave', () => { toastTimer = setTimeout(hide, 2000); });
 }
 
+/** Apply a stored look (a scene, a draft or a restore point) to the live groups and shapes. */
+function applyLook(s, look) {
+  s.groups.forEach((g) => { if (look.groups?.[g.id]) Object.assign(g, structuredClone(look.groups[g.id])); });
+  s.shapes.forEach((sh) => { if (look.shapes?.[sh.id]) Object.assign(sh, structuredClone(look.shapes[sh.id])); });
+}
+
 function recallScene(i) {
   const sc = state.scenes[i];
   if (!sc) return;
-  // Unsaved changes to the active scene are discarded by the recall (undo brings them back).
   const prev = activeScene();
-  const discarded = prev && sceneIsDirty(prev) ? prev : null;
+  if (prev === sc) return; // already showing it (with any unsaved changes)
+  // Unsaved changes to the scene we leave are parked as its draft, and come back with it.
+  const parked = prev && sceneIsDirty(prev) ? prev : null;
+  if (prev) { if (parked) sceneDrafts.set(prev.id, sceneSnapshot(state)); else sceneDrafts.delete(prev.id); }
+  const draft = sceneDrafts.get(sc.id);
+  sceneDrafts.delete(sc.id); // it becomes the live look (and is parked again if still unsaved)
   // Crossfade from the current look (renderer + output window read `fade`).
   const from = sceneSnapshot(state);
   const dur = (state.sceneFade ?? 1) * 1000;
   change((s) => {
     if (dur > 0) s.fade = { from, start: now(), dur };
     else delete s.fade;
-    s.groups.forEach((g) => { if (sc.groups[g.id]) Object.assign(g, structuredClone(sc.groups[g.id])); });
-    s.shapes.forEach((sh) => { if (sc.shapes?.[sh.id]) Object.assign(sh, structuredClone(sc.shapes[sh.id])); });
+    applyLook(s, sc);
+    if (draft) applyLook(s, draft);
     setActiveScene(s, sc.id);
   });
-  if (discarded) {
-    const what = discarded === sc ? `Changes to “${sc.name}” reverted` : `Unsaved changes to “${discarded.name}” discarded`;
-    showToast(what, { label: 'Undo ⌘Z', run: undo });
-  }
+  visitEdited = null;
+  if (parked) showToast(`Unsaved changes kept with “${parked.name}”`);
+}
+
+const lookEquals = (a, b) => JSON.stringify({ g: a.groups, s: a.shapes ?? {} }) === JSON.stringify({ g: b.groups, s: b.shapes ?? {} });
+
+/** What “Revert changes” would undo for this scene, or null. */
+function revertTarget(sc) {
+  if (sc.id === state.activeScene && sceneIsDirty(sc)) return 'unsaved'; // live edits, not stored yet
+  if (sc.id !== state.activeScene && sceneDrafts.has(sc.id)) return 'draft'; // parked edits
+  if (!canvasPrefs.autoScenes) return null; // restore points belong to auto-update
+  const rp = restorePoints.get(sc.id);
+  return rp && !lookEquals(rp, sc) ? 'restore' : null; // auto-updated edits
+}
+
+function revertScene(sc) {
+  const what = revertTarget(sc);
+  if (!what) return;
+  sceneDrafts.delete(sc.id);
+  if (what === 'draft') { renderScenes(); return; }
+  const active = sc.id === state.activeScene;
+  change((s) => {
+    if (what === 'restore') Object.assign(sc, structuredClone(restorePoints.get(sc.id)));
+    if (active) applyLook(s, sc);
+  });
+  if (active) visitEdited = null; // the next edit starts a new restore point
 }
 
 // ---------------------------------------------------------------- panels
@@ -1408,10 +1446,19 @@ function moveScene(sc, dir) {
 }
 
 function updateScene(sc) {
+  sceneDrafts.delete(sc.id);
   change((st) => {
     Object.assign(sc, sceneSnapshot(st));
     setActiveScene(st, sc.id);
   });
+}
+
+/** ⤓ on a scene that isn't showing: store its parked draft. */
+function storeDraft(sc) {
+  const draft = sceneDrafts.get(sc.id);
+  if (!draft) return;
+  sceneDrafts.delete(sc.id);
+  change(() => { sc.groups = { ...sc.groups, ...draft.groups }; sc.shapes = { ...sc.shapes, ...draft.shapes }; });
 }
 
 /** Does the live look differ from what this scene stores? (Same rules as recall:
@@ -1434,9 +1481,15 @@ function checkSceneDirty() {
   const sc = activeScene();
   let dirty = !!sc && sceneIsDirty(sc);
   if (dirty && canvasPrefs.autoScenes) {
+    // The first edit of a visit sets the scene's restore point (for “Revert changes”).
+    if (visitEdited !== sc.id) {
+      restorePoints.set(sc.id, structuredClone({ groups: sc.groups, shapes: sc.shapes ?? {} }));
+      visitEdited = sc.id;
+    }
     // Auto-update: store the change in the active scene. No separate undo step: undoing the
     // edit restores the scene as it was before, too.
     change(() => { Object.assign(sc, sceneSnapshot(state)); }, { history: false, rebuild: false });
+    renderScenes(); // “Revert changes” availability
     dirty = false;
   }
   if (dirty !== activeSceneDirty) { activeSceneDirty = dirty; renderScenes(); }
@@ -1446,7 +1499,9 @@ function sceneMenuItems(sc) {
   const i = state.scenes.indexOf(sc);
   return [
     { label: 'Rename', action: () => rename('Scene name', sc.name, (n) => { sc.name = n; }) },
-    { label: 'Update to current look', action: () => updateScene(sc) },
+    // The active scene only has something to update after an edit; other scenes can always take the current look.
+    { label: 'Update to current look', action: () => updateScene(sc), disabled: sc.id === state.activeScene && !sceneIsDirty(sc) },
+    { label: canvasPrefs.autoScenes ? 'Restore previous look' : 'Discard unsaved changes', action: () => revertScene(sc), disabled: !revertTarget(sc) },
     {
       label: 'Duplicate',
       action: () => {
@@ -1462,6 +1517,7 @@ function sceneMenuItems(sc) {
       label: 'Delete', danger: true,
       action: () => change((st) => {
         st.scenes = st.scenes.filter((x) => x.id !== sc.id);
+        sceneDrafts.delete(sc.id);
         if (st.activeScene === sc.id) setActiveScene(st, null);
       }),
     },
@@ -1483,6 +1539,10 @@ function renderScenes() {
     class: 'mini ghost scene-update',
     title: 'Unsaved changes — click to store the current look in this scene',
     onclick: (e) => { e.stopPropagation(); updateScene(sc); },
+  }, '⤓') : sc.id !== state.activeScene && sceneDrafts.has(sc.id) ? el('button', {
+    class: 'mini ghost scene-update',
+    title: 'Unsaved changes kept with this scene — click to store them (or recall the scene to see them)',
+    onclick: (e) => { e.stopPropagation(); storeDraft(sc); },
   }, '⤓') : null,
   moreButton(sc.id, () => {}, () => sceneMenuItems(sc)),
   )));
@@ -1655,7 +1715,15 @@ const canvasMenuItems = () => [
   { label: 'Show shape names', kbd: 'N', checked: canvasPrefs.names, action: () => setCanvasPref('names', !canvasPrefs.names) },
   { label: 'Snap to corners and edges', kbd: 'S', checked: canvasPrefs.snap, action: () => setCanvasPref('snap', !canvasPrefs.snap) },
   'sep',
-  { label: 'Auto-update scenes', checked: canvasPrefs.autoScenes, action: () => setCanvasPref('autoScenes', !canvasPrefs.autoScenes) },
+  {
+    label: 'Auto-update scenes', checked: canvasPrefs.autoScenes,
+    action: () => {
+      // Restore points from an earlier auto-update period would be out of date after manual stores.
+      restorePoints.clear();
+      visitEdited = null;
+      setCanvasPref('autoScenes', !canvasPrefs.autoScenes);
+    },
+  },
   'sep',
   { label: state.refPhoto ? 'Replace reference photo…' : 'Load reference photo…', action: pickPhoto },
 ];
