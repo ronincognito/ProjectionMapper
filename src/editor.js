@@ -858,8 +858,11 @@ function tap() {
 /**
  * Downbeat (R): beat 1 is now. When the press lands close to a downbeat the clock expected,
  * at least 4 bars after the last R / tap, the difference also corrects the tempo (drift fix).
+ * While Auto Tempo is locked, R instead makes the detected beat nearest the press the downbeat,
+ * and keeps how far the press was off that beat as a timing offset (see autoResync).
  */
 function resync() {
+  if (autoTempo && auto.locked) { autoResync(); return; }
   const t = now();
   const { bpm, origin } = state.tempo;
   const beats = beatsAt(state.tempo, t);
@@ -1938,11 +1941,33 @@ refreshAudioInputs();
 const MIN_CONFIDENCE = 4;
 const MIN_CONTRAST = 7;
 const LOCK_TICKS = 6; // × 0.5 s
-const auto = { locked: false, candidate: null, count: 0, phaseMiss: 0, since: 0 };
+const auto = { locked: false, candidate: null, count: 0, phaseMiss: 0, since: 0, offset: 0, presses: [] };
+// Timing offset (ms) on top of the detected beat: where the beat is heard can differ a little from
+// where it is detected (kick shape, hi-hats ahead of or behind the kick). Set by pressing R on the
+// one; the presses of one series (less than 8 s apart) are averaged, a new series starts over.
+// Cleared when Auto Tempo locks onto a new tempo (next song) or is turned off.
+const OFFSET_SERIES_GAP = 8000;
+const fmtOffset = () => `${auto.offset >= 0 ? '+' : '−'}${Math.abs(Math.round(auto.offset))} ms`;
+
+function autoResync() {
+  const t = now();
+  const per = 60000 / state.tempo.bpm;
+  const k = Math.round(beatsAt(state.tempo, t));          // beat (as shown now) nearest the press
+  const beatAt = state.tempo.origin - auto.offset + k * per; // where that beat was detected
+  const last = auto.presses[auto.presses.length - 1];
+  if (!last || t - last.t > OFFSET_SERIES_GAP) auto.presses = [];
+  auto.presses.push({ t, off: t - beatAt });
+  if (auto.presses.length > 8) auto.presses.shift();
+  auto.offset = auto.presses.reduce((a, p) => a + p.off, 0) / auto.presses.length;
+  // That beat becomes the downbeat (beat 0), shifted by the offset.
+  change((s) => { s.tempo = { bpm: state.tempo.bpm, origin: beatAt + auto.offset }; }, { history: false, rebuild: false });
+  flash($('#resync'));
+  setAutoStatus(`Locked · ${fmtOffset()}`, autoInfo.textContent);
+}
 
 function setAutoTempo(on) {
   autoTempo = on;
-  Object.assign(auto, { locked: false, candidate: null, count: 0, phaseMiss: 0, since: performance.now() });
+  Object.assign(auto, { locked: false, candidate: null, count: 0, phaseMiss: 0, since: performance.now(), offset: 0, presses: [] });
   $('#auto-tempo').checked = on;
   setAutoStatus(on ? 'Listening…' : '', '');
 }
@@ -1965,7 +1990,7 @@ $('#auto-status').addEventListener('mouseleave', () => { autoInfo.hidden = true;
 function setAutoStatus(text, info) {
   const st = $('#auto-status');
   st.textContent = text;
-  st.classList.toggle('ok', text === 'Locked');
+  st.classList.toggle('ok', text.startsWith('Locked'));
   autoInfo.textContent = info;
   if (!info || !text) autoInfo.hidden = true;
 }
@@ -2012,9 +2037,10 @@ setInterval(() => {
     bpm = cur + (est.bpm - cur) * 0.3; snap = 0.5; // follow
   } else if (auto.count >= LOCK_TICKS) {
     bpm = est.bpm; snap = 1; auto.locked = true; auto.phaseMiss = 0; // (new) fix
+    auto.offset = 0; auto.presses = []; // a new tempo is usually a new song
   } else { waiting(); return; }
   const tempo = retime(state.tempo, bpm);
-  const b = beatsAt(tempo, est.beatTime);
+  const b = beatsAt(tempo, est.beatTime + auto.offset); // the beat as heard: detected + offset
   const err = b - Math.round(b); // how far the clock is off the detected beat (in beats)
   // While following, a big jump of the detected beat is usually a momentary flip to an off-beat
   // (the bass in house and trance): only accept it when it persists.
@@ -2024,7 +2050,8 @@ setInterval(() => {
   tempo.origin += err * (60000 / bpm) * snap;
   change((s) => { s.tempo = tempo; }, { history: false, rebuild: false });
   if (document.activeElement !== $('#bpm')) $('#bpm').value = bpm.toFixed(1);
-  setAutoStatus('Locked', `Following the beat of the audio input. ${detail}`);
+  const off = auto.offset ? ` · ${fmtOffset()}` : '';
+  setAutoStatus(`Locked${off}`, `Following the beat of the audio input${off ? `, shifted ${fmtOffset()} (set with R)` : ''}. Press R on the one to set the downbeat; this also fine-tunes the timing for this song. ${detail}`);
 }, 500);
 
 window.addEventListener('keydown', (e) => {
@@ -2580,7 +2607,9 @@ function frame() {
     lastBeat = beat;
     for (const d of beatDots) if (d !== cur) { d.style.opacity = ''; d.style.transform = ''; }
   }
-  const env = Math.pow(1 - (beats - beat), 4);
+  // Full brightness for the first 60 ms (so the hit reads as instant), then a quick fade, the same at every tempo.
+  const ms = (beats - beat) * 60000 / state.tempo.bpm;
+  const env = ms < 60 ? 1 : Math.exp(-(ms - 60) / 110);
   cur.style.opacity = (0.2 + 0.8 * env).toFixed(2);
   if (cur === beatDots[0]) cur.style.transform = `scale(${(1 + 0.6 * env).toFixed(2)})`;
   updateMeters(levels);

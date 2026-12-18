@@ -31,7 +31,7 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 
 ### The editor at a glance
 
-![Overview of the editor with its ten areas outlined and numbered: 1 Toolbar and 2 Project in the top bar; 3 Layers, 4 Scenes and 5 Slideshow on the left; 6 Stage in the middle, showing a mapped room; 7 Properties, 8 Tempo, 9 Audio and 10 Output on the right.](guide/overview.png)
+![Overview of the editor with its nine areas outlined and numbered: 1 Toolbar and 2 Project in the top bar; 3 Layers, 4 Scenes and 5 Slideshow on the left; 6 Stage in the middle, showing a mapped room; 7 Properties, 8 Tempo & Audio and 9 Output on the right.](guide/overview.png)
 
 | | Area | What it's for |
 |---|---|---|
@@ -42,9 +42,8 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 | 5 | **Slideshow** | Plays the scenes in order: **Play**, how long each scene stays (*Duration*), and the *Crossfade* between scenes. |
 | 6 | **Stage** | A live preview of what the projector shows, with the scene name above it. Draw and edit shapes here. **Keys** at the bottom lists all shortcuts. |
 | 7 | **Properties** | Settings of the selected group: effect, colors, speed, blend mode, brightness, opacity and audio reaction. Grows and scrolls as needed. |
-| 8 | **Tempo** | The beat that drives the effects: BPM, **Tap**, downbeat (⟲) and **Auto Tempo**. |
-| 9 | **Audio** | Where the sound comes from (microphone or the Mac's own sound via BlackHole), on/off, and level meters for bass, mid and highs. |
-| 10 | **Output** | Opens the projector window and shows its status; calibration overlay, test pattern, blackout and the master brightness. |
+| 8 | **Tempo & Audio** | The beat that drives the effects: BPM, **Tap**, downbeat (⟲) and **Auto Tempo**. Below it, where the sound comes from (microphone or the Mac's own sound via BlackHole), on/off, and level meters for bass, mid and highs. |
+| 9 | **Output** | Opens the projector window and shows its status; calibration overlay, test pattern, blackout and the master brightness. |
 
 ## 2. Connect the projector and extend your screen
 
@@ -186,7 +185,7 @@ The **Slideshow** panel (bottom left) plays the scenes one after another.
 
 ## 12. Tempo and audio
 
-Most effects move **in beats**: a Pulse flashes on every beat, a Chase steps per beat, a Strobe follows the tempo. The **Tempo** panel sets those beats.
+Most effects move **in beats**: a Pulse flashes on every beat, a Chase steps per beat, a Strobe follows the tempo. The **Tempo & Audio** panel sets those beats, and can take them from the music.
 
 ### Setting the tempo by hand
 - Type the **BPM**, or **tap** it: press **T** in time with the music, starting on the first beat of a bar ("the one").
@@ -194,7 +193,7 @@ Most effects move **in beats**: a Pulse flashes on every beat, a Chase steps per
 - The four dots next to the BPM count the beats of the bar: each one blinks on its beat, and the larger white one swells on the downbeat (the one), so you can check it against the music.
 
 ### Getting sound into the app
-The **Audio** panel chooses where the sound comes from (*Input*) and turns it on (**Enable Audio Input**):
+In the lower half of the **Tempo & Audio** panel, choose where the sound comes from (*Input*) and turns it on (**Enable Audio Input**):
 - **Microphone:** listens to the room. Simple, but also picks up voices and noise.
 - **The Mac's own sound** (Spotify, a browser, any app): cleaner and more reliable. Set it up once:
   1. Install the free [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) virtual audio device (`brew install blackhole-2ch`, or the installer on its site). If it doesn't show up afterwards, restart the audio system with `sudo killall coreaudiod` or restart the Mac.
@@ -207,14 +206,15 @@ The **Audio** panel chooses where the sound comes from (*Input*) and turns it on
 Click **Levels** to show or hide the meters for **Bass**, **Mid** and **Highs**.
 
 ### Auto Tempo
-Turn on **Auto Tempo** in the Tempo panel to have the tempo follow the music:
+Turn on **Auto Tempo** (below the BPM) to have the tempo follow the music:
 - It listens for a few seconds and only changes the tempo once it has found a **clear, steady beat** (status **Locked**, in green).
 
-  ![The Tempo panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Detected 124.0 BPM · clarity 6.9 / 11.6 (needs 4 / 7)". Below it the Audio panel with the input enabled and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
+  ![The Tempo & Audio panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Detected 124.0 BPM · clarity 6.9 / 11.6 (needs 4 / 7)". Below it the audio input, enabled, and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
 
 - While the beat is unclear (an intro, a break, a fade-out) it keeps the current tempo (**Holding**, or **No Clear Beat** if it never locked). Hover over the status for details.
 - A new song's tempo is picked up a few seconds after it starts.
 - It finds the beat, but not which beat is "the one". Press **R** once on the one; Auto Tempo keeps it from then on.
+- If the beat looks slightly early or late for a song, press **R** on the one a few times: Auto Tempo keeps the average difference as a timing offset for that song (shown as e.g. *Locked · +25 ms*). It's cleared when the next song locks at a different tempo, or when you turn Auto Tempo off.
 - Typing a BPM or tapping turns Auto Tempo off, so you can always take over by hand.
 - Very fast music (above about 150 BPM, such as drum & bass) may be followed at half tempo.
 

@@ -137,7 +137,7 @@ kbd {
 .panel.right { border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
 /* Properties on top, taking all free space (scrolls when it grows); Tempo, Audio and Output at the bottom */
 .panel.right .properties-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-bottom: 0; }
-.panel.right :is(.tempo-panel, .audio-panel, .output-panel) { flex: none; border-top: 1px solid var(--line); border-bottom: 0; }
+.panel.right :is(.tempo-panel, .output-panel) { flex: none; border-top: 1px solid var(--line); border-bottom: 0; }
 .panel section {
   padding: 12px 14px; border-bottom: 1px solid var(--line);
   /* Each panel is slightly lit behind its title (fading out over 40px), with a thin highlight on top. */
@@ -283,7 +283,7 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 .beat-dots i { width: 5px; height: 5px; border-radius: 50%; background: #fb923c; opacity: .2; }
 .beat-dots i.downbeat { width: 8px; height: 8px; background: #fff; }
 
-.auto-tempo { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.auto-tempo { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; }
 .auto-tempo .check { margin: 0; }
 .auto-tempo #auto-status { margin-left: auto; }
 .panel .field + #mic { margin-top: 8px; }
