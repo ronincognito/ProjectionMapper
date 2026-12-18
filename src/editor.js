@@ -1741,6 +1741,11 @@ function renderScenes() {
 
 // ---------------------------------------------------------------- output window
 async function openOutput() {
+  // Already open: only bring it to the front. Opening output.html again would reload it, which ends fullscreen.
+  if (outputConnected) {
+    const existing = window.open('', 'projection-output'); // same name, no URL: returns the open window as is
+    if (existing && !existing.closed) { existing.focus(); return; }
+  }
   let features = 'popup,width=960,height=540';
   try {
     if ('getScreenDetails' in window) {
@@ -1760,13 +1765,18 @@ channel.on((msg) => {
   } else if (msg.type === 'outputSize') {
     outputSize = { w: msg.w, h: msg.h };
     outputConnected = true;
-    $('#output-status').textContent = `Output connected · ${msg.w}×${msg.h}${msg.fullscreen ? ' · fullscreen' : ''}`;
-    $('#output-status').classList.add('ok');
+    // Warn when the projector isn't fullscreen (e.g. it dropped out): only a click + F in that window can fix it.
+    const st = $('#output-status');
+    st.textContent = msg.fullscreen
+      ? `Output connected · ${msg.w}×${msg.h} · fullscreen`
+      : `Output not fullscreen · ${msg.w}×${msg.h} — click the projector and press F`;
+    st.classList.toggle('ok', !!msg.fullscreen);
+    st.classList.toggle('warn', !msg.fullscreen);
     layoutStage();
   } else if (msg.type === 'bye') {
     outputConnected = false;
     $('#output-status').textContent = 'Output closed — preview only';
-    $('#output-status').classList.remove('ok');
+    $('#output-status').classList.remove('ok', 'warn');
   }
 });
 

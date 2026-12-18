@@ -244,6 +244,7 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 .small { font-size: 11px; }
 .status { margin: 6px 0 8px; }
 .status.ok { color: var(--ok); }
+.status.warn { color: #fb923c; }
 
 .prop-section {
   margin: 16px 0 4px; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); opacity: .7;
