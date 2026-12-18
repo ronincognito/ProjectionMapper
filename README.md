@@ -2,7 +2,7 @@
 
 A minimal HeavyM-style projection mapping tool: plain ES modules + WebGL2, no build step, no dependencies.
 
-![The editor: layers on the left, the stage with a mapped box, panels and a halo in the middle, output, tempo and group properties on the right](docs/screenshot.png)
+![The editor with a room mapped in perspective: walls with a drifting gradient, a striped rug on the floor, an edge tracer around the door, rings in the window and glowing outlines on a painting and a mirror. Layers, scenes and the slideshow on the left; output, tempo, audio and the door's properties on the right.](docs/screenshot.png)
 
 ## Run
 
