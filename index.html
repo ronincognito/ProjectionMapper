@@ -165,17 +165,12 @@
     </section>
 
     <aside class="panel right">
-      <section>
-        <h2>Output</h2>
-        <button id="open-output" class="primary wide">Open Output Window</button>
-        <div id="output-status" class="muted small status">Not connected — preview only</div>
-        <label class="check"><input type="checkbox" id="calib"> Calibration Overlay <kbd>C</kbd></label>
-        <label class="check"><input type="checkbox" id="test-pattern"> Test Pattern <kbd>G</kbd></label>
-        <label class="check"><input type="checkbox" id="blackout"> Blackout <kbd>B</kbd></label>
-        <label class="field"><span>Master</span><input type="range" id="master" min="0" max="1" step="0.01"></label>
+      <section class="properties-panel">
+        <h2 id="group-title">Group</h2>
+        <div id="group-editor" class="group-editor"></div>
       </section>
 
-      <section>
+      <section class="tempo-panel">
         <h2>Tempo</h2>
         <div class="tempo">
           <input type="number" id="bpm" min="20" max="300" step="0.1">
@@ -184,19 +179,38 @@
           <button id="tap">Tap <kbd>T</kbd></button>
           <button id="resync" title="Downbeat now (R). Press on the one: also corrects tempo drift">⟲</button>
         </div>
+        <div class="auto-tempo">
+          <label class="check" title="Follow the tempo and beat of the audio input (e.g. BlackHole for the Mac's own sound). The tempo only changes once a clear beat is found, and is held when the beat gets unclear (fade-outs, breaks). Set the downbeat once with R."><input type="checkbox" id="auto-tempo"> Auto Tempo</label>
+          <span id="auto-status" class="muted small"></span>
+        </div>
       </section>
 
-      <section>
+      <section class="audio-panel">
         <h2>Audio</h2>
-        <button id="mic" class="wide">Enable Microphone</button>
-        <div class="meter"><div id="meter-fill"></div></div>
+        <label class="field" title="Where the sound comes from: a microphone, or a virtual device such as BlackHole that carries the Mac's own sound">
+          <span>Input</span>
+          <select id="audio-input"><option value="">Default</option></select>
+        </label>
+        <button id="mic" class="wide">Enable Audio Input</button>
+        <details class="meters-box" id="meters-box">
+          <summary>Levels</summary>
+          <div class="meters" id="meters">
+            <div class="meter-row" data-band="bass" title="Bass level"><span>Bass</span><div class="meter"><i></i><b></b></div></div>
+            <div class="meter-row" data-band="mid" title="Mid level"><span>Mid</span><div class="meter"><i></i><b></b></div></div>
+            <div class="meter-row" data-band="high" title="Highs level"><span>Highs</span><div class="meter"><i></i><b></b></div></div>
+          </div>
+        </details>
       </section>
 
-      <section>
-        <h2 id="group-title">Group</h2>
-        <div id="group-editor" class="group-editor"></div>
+      <section class="output-panel">
+        <h2>Output</h2>
+        <button id="open-output" class="primary wide">Open Output Window</button>
+        <div id="output-status" class="muted small status">Not connected — preview only</div>
+        <label class="check"><input type="checkbox" id="calib"> Calibration Overlay <kbd>C</kbd></label>
+        <label class="check"><input type="checkbox" id="test-pattern"> Test Pattern <kbd>G</kbd></label>
+        <label class="check"><input type="checkbox" id="blackout"> Blackout <kbd>B</kbd></label>
+        <label class="field"><span>Master</span><input type="range" id="master" min="0" max="1" step="0.01"></label>
       </section>
-
     </aside>
   </main>
 

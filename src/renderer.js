@@ -298,8 +298,7 @@ export class Renderer {
     // Wrap the beat counter so float32 precision stays good in the shader.
     // 960 is divisible by every speed/period combination used by the effects.
     gl.uniform1f(u.uBeats, ((frame.beats % 960) + 960) % 960);
-    gl.uniform1f(u.uAudio, frame.audio || 0);
-    const audioOn = frame.audio != null; // null = no microphone: audio reactivity is off
+    const audioOn = frame.audio != null; // null = no audio input: audio reactivity is off
     gl.uniform1f(u.uMaster, view.blackout ? 0 : project.master);
 
     // Layer order: first group / first shape in the list is in front.
@@ -377,6 +376,7 @@ export class Renderer {
       gl.uniform1f(u.uSpeed, g.speed);
       gl.uniform1f(u.uIntensity, g.intensity);
       gl.uniform1f(u.uAudioAmt, audioOn ? g.audio : 0);
+      gl.uniform1f(u.uAudio, audioOn ? (frame.audio[g.audioBand] ?? frame.audio.bass ?? 0) : 0);
       gl.uniform1f(u.uBorder, g.border);
       gl.uniform1f(u.uTail, g.tail ?? 0.35);
       // Blend mode and opacity. The calibration overlay always draws normally so its marks stay visible.

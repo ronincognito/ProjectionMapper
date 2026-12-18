@@ -15,7 +15,7 @@ let project = loadProject(); // show the last saved project even before the edit
 let view = { calib: false, testPattern: false, blackout: false, selectedId: null, selectedVertex: -1 };
 const pattern = document.getElementById('pattern');
 const pctx = pattern.getContext('2d');
-let energy = null; // microphone level from the editor; null = no microphone (React has no effect)
+let energy = null; // audio levels { bass, mid, high } from the editor; null = no audio input (React has no effect)
 let audioAt = 0;
 
 channel.on((msg) => {

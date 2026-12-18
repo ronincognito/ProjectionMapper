@@ -134,7 +134,10 @@ kbd {
 .panel.left .layers { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-bottom: 0; }
 .panel.left .scenes { flex: none; max-height: 45%; overflow-y: auto; border-top: 1px solid var(--line); border-bottom: 0; }
 .panel.left .slideshow-panel { flex: none; border-top: 1px solid var(--line); border-bottom: 0; }
-.panel.right { border-left: 1px solid var(--line); }
+.panel.right { border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+/* Properties on top, taking all free space (scrolls when it grows); Tempo, Audio and Output at the bottom */
+.panel.right .properties-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-bottom: 0; }
+.panel.right :is(.tempo-panel, .audio-panel, .output-panel) { flex: none; border-top: 1px solid var(--line); border-bottom: 0; }
 .panel section {
   padding: 12px 14px; border-bottom: 1px solid var(--line);
   /* Each panel is slightly lit behind its title (fading out over 40px), with a thin highlight on top. */
@@ -279,8 +282,23 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 .beat-dot { width: 7px; height: 7px; border-radius: 50%; background: #fb923c; margin-right: auto; opacity: .2; }
 .beat-dot.downbeat { background: #fff; }
 
-.meter { height: 6px; margin-top: 8px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
-#meter-fill { height: 100%; width: 0; background: var(--ok); }
+.auto-tempo { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.auto-tempo .check { margin: 0; }
+.auto-tempo #auto-status { margin-left: auto; }
+.panel .field + #mic { margin-top: 8px; }
+.meters-box { margin-top: 8px; }
+.meters-box summary { cursor: pointer; color: var(--muted); font-size: 11px; user-select: none; }
+.meters-box summary:hover { color: var(--text); }
+.meters { margin-top: 6px; display: grid; gap: 4px; }
+.meter-row { display: flex; align-items: center; gap: 8px; }
+.meter-row span { width: 36px; color: var(--muted); font-size: 11px; }
+/* LED strip: 16 segments. Unlit segments are drawn by the background, lit ones by <i> (clipped
+   to the level), and <b> is the peak-hold segment. */
+.meter { --seg: calc(100% / 16); position: relative; flex: 1; height: 5px; }
+.meter, .meter i { background: linear-gradient(to right, var(--c) 0 calc(100% - 2px), transparent 0) 0 0 / var(--seg) 100% repeat-x; }
+.meter { --c: var(--panel-2); }
+.meter i { --c: rgb(74 222 128 / 0.55); position: absolute; inset: 0; clip-path: inset(0 100% 0 0); }
+.meter b { position: absolute; top: 0; bottom: 0; width: calc(var(--seg) - 2px); background: rgb(74 222 128 / 0.9); display: none; }
 
 .keys-help {
   position: absolute; left: 12px; bottom: 12px; z-index: 1; max-width: calc(100% - 24px);
@@ -351,3 +369,12 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast-action { padding: 3px 9px; font-size: 12px; color: var(--accent); }
+#auto-status { cursor: help; }
+.auto-info {
+  position: fixed; z-index: 50; max-width: 260px; padding: 6px 8px;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px;
+  color: var(--text); font-size: 11px; line-height: 1.4; pointer-events: none;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+}
+.auto-info[hidden] { display: none; }
+#auto-status.ok { color: var(--ok); }

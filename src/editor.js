@@ -6,7 +6,8 @@ import { pointInPolygon, closestOnSegment, centroid, squareToQuad } from './geom
 import { decodePhoto, detectCorners } from './photo.js';
 import { drawTestPattern } from './testpattern.js';
 import { now, beatsAt, retime } from './clock.js';
-import { AudioInput } from './audio.js';
+import { AudioInput, AUDIO_BANDS } from './audio.js';
+import { BeatTracker } from './beat.js';
 import { channel } from './sync.js';
 import { MediaManager, putFile, getFile, cleanupFiles, listCameras, requestCameraAccess } from './media.js';
 import {
@@ -838,6 +839,7 @@ function setBpm(bpm) {
  *  tempo (average of the last 8) and keep the beat phase on the latest tap. */
 let tapCount = 0; // taps in the current series
 function tap() {
+  setAutoTempo(false); // tapping takes over from automatic tempo
   const t = now();
   if (taps.length && t - taps[taps.length - 1] > 2000) { taps = []; tapCount = 0; }
   taps.push(t);
@@ -849,7 +851,7 @@ function tap() {
   // This tap is beat (tapCount - 1) counted from the first tap of the series.
   const origin = t - (tapCount - 1) * (60000 / bpm);
   change((s) => { s.tempo = { bpm, origin }; }, { history: false, rebuild: false });
-  $('#bpm').value = state.tempo.bpm;
+  $('#bpm').value = +state.tempo.bpm.toFixed(1);
   flash($('#tap'));
 }
 
@@ -868,7 +870,7 @@ function resync() {
     if (Math.abs(corrected / bpm - 1) < 0.05) next = Math.round(corrected * 10) / 10;
   }
   change((s) => { s.tempo = { bpm: next, origin: t }; }, { history: false, rebuild: false });
-  $('#bpm').value = state.tempo.bpm;
+  $('#bpm').value = +state.tempo.bpm.toFixed(1);
   flash($('#resync'));
 }
 
@@ -1078,7 +1080,7 @@ function syncControls() {
   $('#blackout').checked = view.blackout;
   $('#master').value = state.master;
   syncAllRanges();
-  if (document.activeElement !== $('#bpm')) $('#bpm').value = state.tempo.bpm;
+  if (document.activeElement !== $('#bpm')) $('#bpm').value = +state.tempo.bpm.toFixed(1);
   $('#stage').classList.toggle('blackout', view.blackout);
   $('#undo').disabled = !undoStack.length;
   $('#redo').disabled = !redoStack.length;
@@ -1542,8 +1544,12 @@ function renderGroupEditor() {
       mkPct('opacity', 'Opacity', 'How much of the groups below shows through. At 100% they are covered completely.'),
     ),
     section('Audio'),
-    pair(mkPct('audio', 'React', 'How strongly the group follows the music: louder is brighter, quiet is darker. Needs the microphone.')),
-    mic.active ? null : el('div', { class: 'muted small' }, 'No effect while the microphone is off.'),
+    Object.assign(field('React To', liveField(el('select', {},
+      AUDIO_BANDS.map((b) => el('option', { value: b.id, selected: b.id === (g.audioBand || 'bass') }, b.name))), (i) => { g.audioBand = i.value; })), {
+      title: ['Which part of the music the group follows.', '', ...AUDIO_BANDS.map((b) => `${b.name}: ${b.desc}`)].join('\n'),
+    }),
+    pair(mkPct('audio', 'Amount', 'How strongly the group follows the music: at 100% it is dark when that part of the music is quiet and at full brightness on every hit. Needs an audio input.')),
+    mic.active ? null : el('div', { class: 'muted small' }, 'No effect while the audio input is off.'),
   ].filter(Boolean));
   box.querySelectorAll('input[type="range"]').forEach(syncRange);
 }
@@ -1856,7 +1862,7 @@ $('#scene-fade').onchange = (e) => change((s) => { s.sceneFade = +e.target.value
 $('#test-pattern').onchange = (e) => setView({ testPattern: e.target.checked });
 $('#blackout').onchange = (e) => setView({ blackout: e.target.checked });
 $('#master').oninput = (e) => change((s) => { s.master = +e.target.value; }, { history: false, rebuild: false });
-$('#bpm').onchange = (e) => setBpm(+e.target.value);
+$('#bpm').onchange = (e) => { setAutoTempo(false); setBpm(+e.target.value); };
 $('#tap').onclick = tap;
 $('#resync').onclick = resync;
 $('#undo').onclick = undo;
@@ -1865,17 +1871,160 @@ $('#export').onclick = exportProject;
 $('#import-btn').onclick = () => $('#import').click();
 $('#import').onchange = (e) => { if (e.target.files[0]) importProject(e.target.files[0]); e.target.value = ''; };
 $('#new-project').onclick = () => { if (confirm('Start a new project? (You can undo this.)')) replaceState(defaultProject()); };
-$('#mic').onclick = async () => {
-  if (mic.active) {
-    mic.stop();
-    channel.send('audio', { energy: null }); // no microphone: React has no effect
-  } else {
-    try { await mic.start(); } catch (err) { alert(`Microphone unavailable: ${err.message}`); }
+// ---- Audio input (microphone or e.g. BlackHole) and automatic tempo
+const AUDIO_INPUT_KEY = 'projection-mapper/audio-input';
+const beatTracker = new BeatTracker();
+let autoTempo = false;
+
+async function startAudio() {
+  let deviceId = '';
+  try { deviceId = localStorage.getItem(AUDIO_INPUT_KEY) || ''; } catch { /* default */ }
+  beatTracker.reset();
+  try {
+    await mic.start(deviceId, (o, t, hopMs, level) => beatTracker.push(o, t, hopMs, level));
+  } catch (err) {
+    if (deviceId && err.name === 'OverconstrainedError') { // the chosen device is gone: use the default
+      await mic.start('', (o, t, hopMs, level) => beatTracker.push(o, t, hopMs, level));
+    } else throw err;
   }
-  $('#mic').textContent = mic.active ? 'Disable Microphone' : 'Enable Microphone';
+}
+function stopAudio() {
+  mic.stop();
+  channel.send('audio', { energy: null }); // no audio input: React has no effect
+  setAutoTempo(false);
+}
+function updateAudioUi() {
+  $('#mic').textContent = mic.active ? 'Disable Audio Input' : 'Enable Audio Input';
   $('#mic').classList.toggle('active', mic.active);
-  renderPanels(); // the React hint depends on the microphone
+  renderPanels(); // the React hint depends on the audio input
+}
+$('#mic').onclick = async () => {
+  if (mic.active) stopAudio();
+  else {
+    try { await startAudio(); } catch (err) { alert(`Audio input unavailable: ${err.message}`); }
+    refreshAudioInputs(); // device names are only available once access is granted
+  }
+  updateAudioUi();
 };
+
+async function refreshAudioInputs() {
+  const sel = $('#audio-input');
+  let saved = '';
+  try { saved = localStorage.getItem(AUDIO_INPUT_KEY) || ''; } catch { /* default */ }
+  let inputs = [];
+  try { inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default'); } catch { /* none */ }
+  sel.replaceChildren(
+    el('option', { value: '' }, 'Default'),
+    ...inputs.map((d, i) => el('option', { value: d.deviceId, selected: d.deviceId === saved }, d.label || `Input ${i + 1}`)),
+  );
+  if (!inputs.some((d) => d.deviceId === saved)) sel.value = '';
+}
+$('#audio-input').onchange = async (e) => {
+  try { localStorage.setItem(AUDIO_INPUT_KEY, e.target.value); } catch { /* not remembered */ }
+  if (mic.active) { // switch while listening
+    mic.stop();
+    try { await startAudio(); } catch (err) { alert(`Audio input unavailable: ${err.message}`); }
+    updateAudioUi();
+  }
+};
+navigator.mediaDevices?.addEventListener?.('devicechange', refreshAudioInputs);
+refreshAudioInputs();
+
+// Auto tempo only touches the clock once it has a fix: for LOCK_TICKS checks in a row the beat is
+// clear enough (both measures above their threshold, music not fading out) AND steady: the same
+// tempo (within 1%) with the beat in the same place (within 6% of a beat). Real music is steady
+// even when dense; random sound isn't. A different tempo (next song) needs the same. While the
+// beat is unclear the tempo is held.
+const MIN_CONFIDENCE = 4;
+const MIN_CONTRAST = 7;
+const LOCK_TICKS = 6; // × 0.5 s
+const auto = { locked: false, candidate: null, count: 0, phaseMiss: 0, since: 0 };
+
+function setAutoTempo(on) {
+  autoTempo = on;
+  Object.assign(auto, { locked: false, candidate: null, count: 0, phaseMiss: 0, since: performance.now() });
+  $('#auto-tempo').checked = on;
+  setAutoStatus(on ? 'Listening…' : '', '');
+}
+// Details for the status show in a live info box on hover (a title tooltip would vanish
+// every time the text updates, twice a second).
+const autoInfo = el('div', { class: 'auto-info', hidden: true });
+document.body.append(autoInfo);
+function placeAutoInfo() {
+  const r = $('#auto-status').getBoundingClientRect();
+  autoInfo.style.right = `${Math.max(8, innerWidth - r.right)}px`;
+  autoInfo.style.bottom = `${innerHeight - r.top + 6}px`;
+}
+$('#auto-status').addEventListener('mouseenter', () => {
+  if (!autoInfo.textContent) return;
+  placeAutoInfo();
+  autoInfo.hidden = false;
+});
+$('#auto-status').addEventListener('mouseleave', () => { autoInfo.hidden = true; });
+function setAutoStatus(text, info) {
+  const st = $('#auto-status');
+  st.textContent = text;
+  st.classList.toggle('ok', text === 'Locked');
+  autoInfo.textContent = info;
+  if (!info || !text) autoInfo.hidden = true;
+}
+$('#auto-tempo').onchange = async (e) => {
+  if (!e.target.checked) { setAutoTempo(false); return; }
+  if (!mic.active) {
+    try { await startAudio(); } catch (err) { alert(`Audio input unavailable: ${err.message}`); setAutoTempo(false); return; }
+    refreshAudioInputs();
+    updateAudioUi();
+  }
+  setAutoTempo(true);
+};
+
+/**
+ * Every half second: follow the detected tempo and beat. Once locked, small tempo differences are
+ * blended in and the beat is pulled onto the detected one; the beat count stays whole, so the
+ * downbeat set with R is kept.
+ */
+setInterval(() => {
+  if (!autoTempo || !mic.active) return;
+  const est = beatTracker.estimate();
+  const cur = state.tempo.bpm;
+  const clear = est && !est.quiet && est.halvesAgree && est.confidence >= MIN_CONFIDENCE && est.contrast >= MIN_CONTRAST;
+  const detail = est ? `Detected ${est.bpm.toFixed(1)} BPM · clarity ${est.confidence.toFixed(1)} / ${est.contrast.toFixed(1)} (needs ${MIN_CONFIDENCE} / ${MIN_CONTRAST})${est.quiet ? ' · fading out' : ''}${est.halvesAgree ? '' : ' · beat not steady'}` : 'Not enough sound yet: needs a few seconds of music.';
+  const waiting = () => {
+    if (auto.locked) setAutoStatus('Holding', `No clear beat: the tempo is held. ${detail}`);
+    else if (performance.now() - auto.since < 10000) setAutoStatus('Listening…', detail);
+    else setAutoStatus('No Clear Beat', `The tempo is not changed until a clear beat is found. ${detail}`);
+  };
+  if (!clear) { auto.count = 0; auto.candidate = null; waiting(); return; }
+  // Same tempo and beat position as last time? Then it counts towards a fix.
+  const prev = auto.candidate;
+  let steady = false;
+  if (prev) {
+    const per = 60000 / est.bpm;
+    const shift = Math.abs((((est.beatTime - prev.beatTime) / per) % 1 + 1.5) % 1 - 0.5);
+    steady = Math.abs(est.bpm - prev.bpm) / prev.bpm < 0.01 && shift < 0.06;
+  }
+  auto.count = steady ? auto.count + 1 : 1;
+  auto.candidate = { bpm: est.bpm, beatTime: est.beatTime };
+
+  let bpm, snap;
+  if (auto.locked && Math.abs(est.bpm - cur) / cur < 0.03) {
+    bpm = cur + (est.bpm - cur) * 0.3; snap = 0.5; // follow
+  } else if (auto.count >= LOCK_TICKS) {
+    bpm = est.bpm; snap = 1; auto.locked = true; auto.phaseMiss = 0; // (new) fix
+  } else { waiting(); return; }
+  const tempo = retime(state.tempo, bpm);
+  const b = beatsAt(tempo, est.beatTime);
+  const err = b - Math.round(b); // how far the clock is off the detected beat (in beats)
+  // While following, a big jump of the detected beat is usually a momentary flip to an off-beat
+  // (the bass in house and trance): only accept it when it persists.
+  if (snap < 1 && Math.abs(err) > 0.15) {
+    if (++auto.phaseMiss >= LOCK_TICKS) { snap = 1; auto.phaseMiss = 0; } else snap = 0;
+  } else auto.phaseMiss = 0;
+  tempo.origin += err * (60000 / bpm) * snap;
+  change((s) => { s.tempo = tempo; }, { history: false, rebuild: false });
+  if (document.activeElement !== $('#bpm')) $('#bpm').value = bpm.toFixed(1);
+  setAutoStatus('Locked', `Following the beat of the audio input. ${detail}`);
+}, 500);
 
 window.addEventListener('keydown', (e) => {
   const tag = document.activeElement?.tagName;
@@ -2371,20 +2520,47 @@ function drawOverlay() {
 }
 
 const beatDot = $('#beat-dot');
+// Level meters: 16-segment LED strips with a peak-hold segment. Collapsible (remembered per browser).
+const SEGMENTS = 16, PEAK_HOLD = 300, PEAK_FALL = 40; // ms
+const metersBox = $('#meters-box');
+const meters = AUDIO_BANDS.map((b) => {
+  const row = document.querySelector(`#meters [data-band="${b.id}"]`);
+  return { id: b.id, fill: row.querySelector('i'), peakEl: row.querySelector('b'), lit: -1, peak: 0, held: 0, peakAt: 0, shownPeak: -1 };
+});
+try { metersBox.open = localStorage.getItem('projection-mapper/meters-open') !== '0'; } catch { metersBox.open = true; }
+metersBox.addEventListener('toggle', () => {
+  try { localStorage.setItem('projection-mapper/meters-open', metersBox.open ? '1' : '0'); } catch { /* ignore */ }
+});
+function updateMeters(levels) {
+  if (!metersBox.open) return;
+  const t = performance.now();
+  for (const m of meters) {
+    const lit = Math.round((levels?.[m.id] ?? 0) * SEGMENTS);
+    if (lit !== m.lit) { m.lit = lit; m.fill.style.clipPath = `inset(0 ${100 - (lit / SEGMENTS) * 100}% 0 0)`; }
+    // Peak: jumps up with the level, stays PEAK_HOLD ms, then falls one segment per PEAK_FALL ms.
+    if (lit >= m.peak) { m.peak = lit; m.peakAt = t; m.held = lit; }
+    else if (t - m.peakAt > PEAK_HOLD) m.peak = Math.max(lit, m.held - Math.floor((t - m.peakAt - PEAK_HOLD) / PEAK_FALL));
+    if (m.peak !== m.shownPeak) {
+      m.shownPeak = m.peak;
+      m.peakEl.style.display = m.peak > 0 ? 'block' : 'none';
+      m.peakEl.style.left = `${((m.peak - 1) / SEGMENTS) * 100}%`;
+    }
+  }
+}
 let lastBeat = -1;
 let frameCount = 0;
 
 function frame() {
   const beats = beatsAt(state.tempo);
-  const energy = mic.update();
-  if (mic.active) channel.send('audio', { energy });
+  const levels = mic.update(); // { bass, mid, high } or null
+  if (levels) channel.send('audio', { energy: levels });
 
   media.sync(state);
   syncPhoto();
   const ph = state.refPhoto;
   const showPhoto = !!(ph && !ph.hidden && photoBitmap && photoBitmapId === ph.id);
   if (!align) {
-    renderer?.render(state, { beats, audio: mic.active ? energy : null }, {
+    renderer?.render(state, { beats, audio: levels }, {
       ...view, calib: false, blackout: false,
       photo: showPhoto ? { H: squareToQuad(ph.corners), opacity: ph.opacity, gray: ph.gray } : null,
       dim: showPhoto ? PHOTO_DIM : 1,
@@ -2405,7 +2581,7 @@ function frame() {
   const env = Math.pow(1 - (beats - beat), 4);
   beatDot.style.opacity = (0.2 + 0.8 * env).toFixed(2);
   beatDot.style.transform = beatDot.classList.contains('downbeat') ? `scale(${(1 + 0.6 * env).toFixed(2)})` : '';
-  $('#meter-fill').style.width = `${Math.round(energy * 100)}%`;
+  updateMeters(levels);
   requestAnimationFrame(frame);
 }
 

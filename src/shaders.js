@@ -185,7 +185,7 @@ void main() {
     col *= 1.0 - uFxDepth * (1.0 - env);
   }
 
-  col *= mix(1.0, clamp(uAudio * 1.6, 0.0, 1.6), uAudioAmt);
+  col *= mix(1.0, clamp(uAudio, 0.0, 1.0), uAudioAmt); // React only dims: quiet is dark, a hit is full brightness
   col *= uIntensity * uMaster;
   if (!inside) col = vec3(0.0);
 
