@@ -267,6 +267,13 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%); white-space: nowrap;
   background: #14532dee; color: #d1fae5; padding: 4px 10px; border-radius: 6px; font-size: 12px; pointer-events: none;
 }
+.scene-tag {
+  /* Plain text sitting directly on the output area's top edge, aligned with its left side. */
+  position: absolute; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 20px; padding: 0; max-width: 40%;
+  font-size: 11px; color: var(--text); white-space: nowrap; pointer-events: none; z-index: 1;
+}
+.scene-tag-name { overflow: hidden; text-overflow: ellipsis; opacity: .4; } /* dimmed like a hidden layer */
+.scene-tag .scene-update { pointer-events: auto; padding: 0 2px; height: 16px; line-height: 16px; }
 .blackout-badge {
   display: none; position: absolute; top: 8px; right: 8px; pointer-events: none;
   background: var(--danger); color: #fff; font-weight: 700; font-size: 11px; padding: 3px 8px; border-radius: 4px;

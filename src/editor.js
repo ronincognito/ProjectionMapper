@@ -1363,7 +1363,7 @@ function renderGroupEditor() {
     return;
   }
   if (!g || (!selShape() && !groupFocused)) {
-    box.replaceChildren(el('div', { class: 'muted small' }, 'Select a group or shape to edit its properties.'));
+    box.replaceChildren(el('div', { class: 'muted small' }, 'Select a group or shape to edit its group properties.'));
     return;
   }
   const effect = EFFECTS.find((e) => e.id === g.effect);
@@ -1524,7 +1524,29 @@ function sceneMenuItems(sc) {
   ];
 }
 
+/** Name of the scene being edited, shown just above the output area (plus ⤓ when it has unsaved changes). */
+const sceneTag = $('#scene-tag');
+sceneTag.querySelector('.scene-update').onclick = () => { const sc = activeScene(); if (sc) updateScene(sc); };
+function updateSceneTag() {
+  const sc = activeScene();
+  sceneTag.hidden = !sc || !!align;
+  if (sceneTag.hidden) return;
+  sceneTag.querySelector('.scene-tag-name').textContent = sc.name;
+  // The ⤓ keeps its space when not shown, so the tag doesn't change width. Never shown with auto-update on.
+  sceneTag.querySelector('.scene-update').style.visibility = activeSceneDirty ? 'visible' : 'hidden';
+}
+function placeSceneTag() {
+  if (sceneTag.hidden) return;
+  // Left-aligned with the output area, just above it; kept inside the stage when zoomed or panned.
+  const o = outRect();
+  const x = Math.round(clamp(o.x, 4, Math.max(4, fit.W - sceneTag.offsetWidth - 4)));
+  const y = Math.round(clamp(o.y - sceneTag.offsetHeight, 4, Math.max(4, fit.H - 24))); // bottom on the output's top edge
+  if (sceneTag.style.left !== `${x}px`) sceneTag.style.left = `${x}px`;
+  if (sceneTag.style.top !== `${y}px`) sceneTag.style.top = `${y}px`;
+}
+
 function renderScenes() {
+  updateSceneTag();
   const list = $('#scene-list');
   list.replaceChildren(...state.scenes.map((sc, i) => el('div', {
     class: `row${sc.id === state.activeScene ? ' active' : ''}`,
@@ -1824,6 +1846,7 @@ const ALIGN_LOCKED = ['.shape-tools', '.canvas-tools', '.top-actions', '.panel.l
 function setAlignLock(on) {
   document.body.classList.toggle('aligning', on);
   for (const sel of ALIGN_LOCKED) document.querySelectorAll(sel).forEach((n) => { n.inert = on; });
+  updateSceneTag(); // hidden while aligning the photo
 }
 
 function realignPhoto() {
@@ -2153,6 +2176,7 @@ function frame() {
   updateMediaStatus();
   if (++frameCount % 10 === 0) checkSceneDirty();
   drawOverlay();
+  placeSceneTag();
 
   const beat = Math.floor(beats);
   if (beat !== lastBeat) {
