@@ -1096,6 +1096,7 @@ function setCollapsed(gid, value) {
 
 let draggingShapeId = null;
 let draggingGroupId = null;
+let draggingSceneId = null;
 
 function clearDropMarks() {
   document.querySelectorAll('.drop-before, .drop-after, .drop-into')
@@ -1120,6 +1121,7 @@ function dropTarget(node, handlers) {
   const resolve = (e) => {
     if (draggingShapeId && handlers.shape) return handlers.shape(e);
     if (draggingGroupId && handlers.group) return handlers.group(e);
+    if (draggingSceneId && handlers.scene) return handlers.scene(e);
     return null;
   };
   node.addEventListener('dragover', (e) => {
@@ -1135,8 +1137,8 @@ function dropTarget(node, handlers) {
     const t = resolve(e);
     if (!t) return;
     e.preventDefault();
-    const id = draggingShapeId || draggingGroupId;
-    draggingShapeId = draggingGroupId = null;
+    const id = draggingShapeId || draggingGroupId || draggingSceneId;
+    draggingShapeId = draggingGroupId = draggingSceneId = null;
     clearDropMarks();
     t.apply(id);
   });
@@ -1722,13 +1724,32 @@ function placeSceneTag() {
   if (sceneTag.style.top !== `${y}px`) sceneTag.style.top = `${y}px`;
 }
 
+/** Drag a scene onto another: it lands before or after it (keys 1–9 follow the new order). */
+function moveSceneTo(id, targetId, after) {
+  if (id === targetId) return;
+  change((st) => {
+    const sc = st.scenes.find((x) => x.id === id);
+    if (!sc) return;
+    st.scenes.splice(st.scenes.indexOf(sc), 1);
+    const t = st.scenes.findIndex((x) => x.id === targetId);
+    st.scenes.splice(t < 0 ? st.scenes.length : t + (after ? 1 : 0), 0, sc);
+  });
+}
+
 function renderScenes() {
   updateSceneTag();
   const list = $('#scene-list');
-  list.replaceChildren(...state.scenes.map((sc, i) => el('div', {
+  list.replaceChildren(...state.scenes.map((sc, i) => dropTarget(el('div', {
     class: `row${sc.id === state.activeScene ? ' active' : ''}`,
     'data-scene-id': sc.id,
-    title: 'Click to recall · right-click for options',
+    draggable: true,
+    title: 'Click to recall · drag to reorder · right-click for options',
+    ondragstart: (e) => {
+      draggingSceneId = sc.id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', sc.id);
+    },
+    ondragend: () => { draggingSceneId = null; clearDropMarks(); },
     onclick: () => recallScene(i),
     oncontextmenu: rowContextMenu(sc.id, () => {}, () => sceneMenuItems(sc)),
   },
@@ -1744,7 +1765,13 @@ function renderScenes() {
     onclick: (e) => { e.stopPropagation(); storeDraft(sc); },
   }, '⤓') : null,
   moreButton(sc.id, () => {}, () => sceneMenuItems(sc)),
-  )));
+  ), {
+    scene: (e) => {
+      if (draggingSceneId === sc.id) return null;
+      const after = halfAfter(e.currentTarget, e);
+      return { cls: after ? 'drop-after' : 'drop-before', apply: (id) => moveSceneTo(id, sc.id, after) };
+    },
+  })));
   if (!state.scenes.length) list.append(el('div', { class: 'muted small' }, 'Save the current look of all groups, recall with keys 1–9.'));
 }
 
