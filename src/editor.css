@@ -351,6 +351,7 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
   position: absolute; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 20px; padding: 0; max-width: 40%;
   font-size: 11px; color: var(--text); white-space: nowrap; pointer-events: none; z-index: 1;
 }
+.scene-tag[hidden] { display: none; } /* display: flex above would otherwise override [hidden] */
 .scene-tag-name { overflow: hidden; text-overflow: ellipsis; opacity: .4; } /* dimmed like a hidden layer */
 .scene-tag .scene-update { pointer-events: auto; padding: 0 2px; height: 16px; line-height: 16px; }
 .blackout-badge {

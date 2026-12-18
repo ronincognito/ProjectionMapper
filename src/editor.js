@@ -1951,14 +1951,15 @@ function setAutoTempo(on) {
 const autoInfo = el('div', { class: 'auto-info', hidden: true });
 document.body.append(autoInfo);
 function placeAutoInfo() {
-  const r = $('#auto-status').getBoundingClientRect();
-  autoInfo.style.right = `${Math.max(8, innerWidth - r.right)}px`;
-  autoInfo.style.bottom = `${innerHeight - r.top + 6}px`;
+  // Left of the panel, over the stage, so it covers nothing in the panel (like the BPM field)
+  const r = $('#auto-status').getBoundingClientRect(), panel = $('.panel.right').getBoundingClientRect();
+  autoInfo.style.right = `${innerWidth - panel.left + 8}px`;
+  autoInfo.style.top = `${Math.max(8, Math.min(innerHeight - autoInfo.offsetHeight - 8, r.top + r.height / 2 - autoInfo.offsetHeight / 2))}px`;
 }
 $('#auto-status').addEventListener('mouseenter', () => {
   if (!autoInfo.textContent) return;
-  placeAutoInfo();
   autoInfo.hidden = false;
+  placeAutoInfo(); // after showing it, so its height is known
 });
 $('#auto-status').addEventListener('mouseleave', () => { autoInfo.hidden = true; });
 function setAutoStatus(text, info) {

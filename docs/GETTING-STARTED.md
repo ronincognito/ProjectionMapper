@@ -29,6 +29,23 @@ The app runs in Chrome from a small local web server. It installs nothing on you
 
 Your project saves automatically in the browser. Use **Export** in the top bar now and then to keep a copy as a file. **Import…** loads it again, also on another computer.
 
+### The editor at a glance
+
+![Overview of the editor with its ten areas outlined and numbered: 1 Toolbar and 2 Project in the top bar; 3 Layers, 4 Scenes and 5 Slideshow on the left; 6 Stage in the middle, showing a mapped room; 7 Properties, 8 Tempo, 9 Audio and 10 Output on the right.](guide/overview.png)
+
+| | Area | What it's for |
+|---|---|---|
+| 1 | **Toolbar** | Add shapes (quad, circle, triangle, polygon), zoom the stage, and the **settings menu** (shape names, snapping, scene auto-update, reference photo). |
+| 2 | **Project** | Undo and redo, start a **New** project, **Import…** and **Export** project files. |
+| 3 | **Layers** | All groups with their shapes, plus the reference photo. Select, rename, reorder (drag), regroup and hide (eye icon). Higher in the list is drawn on top. |
+| 4 | **Scenes** | Saved looks of the whole show. Click a scene or press 1–9 to recall it; **+ Scene** saves the current look. |
+| 5 | **Slideshow** | Plays the scenes in order: **Play**, how long each scene stays (*Duration*), and the *Crossfade* between scenes. |
+| 6 | **Stage** | A live preview of what the projector shows, with the scene name above it. Draw and edit shapes here. **Keys** at the bottom lists all shortcuts. |
+| 7 | **Properties** | Settings of the selected group: effect, colors, speed, blend mode, brightness, opacity and audio reaction. Grows and scrolls as needed. |
+| 8 | **Tempo** | The beat that drives the effects: BPM, **Tap**, downbeat (⟲) and **Auto Tempo**. |
+| 9 | **Audio** | Where the sound comes from (microphone or the Mac's own sound via BlackHole), on/off, and level meters for bass, mid and highs. |
+| 10 | **Output** | Opens the projector window and shows its status; calibration overlay, test pattern, blackout and the master brightness. |
+
 ## 2. Connect the projector and extend your screen
 
 1. Connect the projector and switch it on.
@@ -47,6 +64,8 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 3. Click inside the output window and press **F**, or double-click it, to make it fullscreen.
 4. Check the status under the button: **Output connected · 1920×1080 · fullscreen** (in green) means all is well. If it turns orange (*Output not fullscreen*), click the projector image and press **F** again.
 
+   ![The Output panel with the status "Output connected · 1920×1080 · fullscreen" in green, above the Calibration Overlay, Test Pattern and Blackout switches and the Master slider.](guide/output.png)
+
 Good to know:
 - The output window only shows what the editor sends it. Do all the work in the editor; the output follows live.
 - Clicking **Open Output Window** again while it's open brings it to the front without reloading it.
@@ -56,6 +75,9 @@ Good to know:
 ## 4. Show the test pattern and position the projector
 
 1. Turn on **Test Pattern** in the Output panel, or press **G**. The projector shows a grid with corner markers, a center cross, a circle and the output resolution.
+
+   ![The stage with the test pattern on: a grid over the whole output, corner markers, a circle and the resolution 1920 × 1080 in the center.](guide/test-pattern.png)
+
 2. Place the projector so the image covers everything you want to project onto, with a little margin.
    - The circle should look round on a wall facing the projector; an oval means the aspect ratio or keystone is off. Turn off the projector's own keystone correction if you can: it costs sharpness, and the shapes correct perspective anyway.
    - Keep it as straight-on as practical. Moderate angles are no problem, because shapes are drawn in perspective.
@@ -81,6 +103,9 @@ The reference photo lets you draw shapes on screen instead of on the wall. It wo
    - **Found:** check that each corner marker sits exactly on a corner of the projected test pattern.
    - **Not found:** drag the four markers onto the corners yourself.
    - Zoom in for precision: pinch, ⌘-scroll, or the zoom buttons. Pan by scrolling or holding Space while dragging.
+
+   ![Aligning a reference photo of a room with the projected test pattern on its walls. The four corner markers (Top left, Top right, Bottom right, Bottom left) sit on the corners of the projected grid; a bar above asks to check them, with Cancel and Done buttons.](guide/align.png)
+
 3. Click **Done**. The photo is now warped into the projector's view and sits behind the shapes as the **Reference Photo** at the bottom of the Layers panel.
 4. Select the photo row to set its **opacity** and to show it in **grayscale**. Grayscale makes coloured shapes easier to see.
 
@@ -105,6 +130,8 @@ Every surface you want to light (a wall, a door, a window, a painting, a box) ge
    - **⌘D** duplicates, **⌫** deletes, **⌘Z** undoes.
 4. Give shapes recognisable names (double-click the name in Layers, or select it and press **↩**). Press **N** to show the names on the stage.
 
+![The editor with the reference photo in grayscale behind the shapes: walls, floor, ceiling, door, window, mirror, painting and rug, each traced as a shape. The door is selected, with its corner handles and rotate handle; Layers on the left lists the groups and their shapes.](guide/shapes-on-photo.png)
+
 ## 8. Fine-tune on the real projection
 
 The photo is never perfect, so finish the shapes while looking at the wall.
@@ -125,6 +152,9 @@ Effects belong to **groups**, not to single shapes: every shape in a group shows
    - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them.
    - **Mix:** **Blend** sets how the group combines with the groups below it (Add for overlapping light, Multiply as a colour filter). **Brightness** and **Opacity** set its strength.
    - **Audio:** see section 12.
+
+   ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail; Mix section with Blend, Brightness and Opacity; Audio section with React To and Amount.](guide/properties.png)
+
 4. The order in Layers matters: groups higher in the list are drawn on top of the ones below.
 5. The **eye icon** hides a group or shape. Right-click any row for more options.
 
@@ -146,6 +176,8 @@ A **scene** stores the look of every group (effect, colours, speed, blend…) an
 ## 11. Slideshow
 
 The **Slideshow** panel (bottom left) plays the scenes one after another.
+
+![The Scenes panel with three scenes (Evening, Party, Calm) and the Slideshow panel below it with the Play button, Duration 30 s and Crossfade 2 s.](guide/scenes-slideshow.png)
 
 1. **Duration:** how long each scene stays, from 4 seconds to 5 minutes. Drag the label, type a value (like `30`, `1:30` or `2m`) or pick one from **▾**.
 2. **Crossfade:** how scene changes blend, from **Cut** to several seconds. This applies to every scene change, also when you click a scene or press 1–9.
@@ -177,6 +209,9 @@ Click **Levels** to show or hide the meters for **Bass**, **Mid** and **Highs**.
 ### Auto Tempo
 Turn on **Auto Tempo** in the Tempo panel to have the tempo follow the music:
 - It listens for a few seconds and only changes the tempo once it has found a **clear, steady beat** (status **Locked**, in green).
+
+  ![The Tempo panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Detected 124.0 BPM · clarity 6.9 / 11.6 (needs 4 / 7)". Below it the Audio panel with the input enabled and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
+
 - While the beat is unclear (an intro, a break, a fade-out) it keeps the current tempo (**Holding**, or **No Clear Beat** if it never locked). Hover over the status for details.
 - A new song's tempo is picked up a few seconds after it starts.
 - It finds the beat, but not which beat is "the one". Press **R** once on the one; Auto Tempo keeps it from then on.
