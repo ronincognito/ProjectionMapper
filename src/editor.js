@@ -973,6 +973,102 @@ function syncRange(input) {
 document.addEventListener('input', (e) => { if (e.target.matches?.('input[type="range"]')) syncRange(e.target); });
 const syncAllRanges = () => document.querySelectorAll('input[type="range"]').forEach(syncRange);
 
+/**
+ * Compact number field (Sketch/Figma style): drag the label left/right to change the value
+ * (⇧ = fine), click the number to type one (Enter/Esc, ↑/↓ to step), ▾ for preset values.
+ * One undo step per drag, typed value or preset.
+ *   o: { label, value, min, max, step, scale (display factor, e.g. 100 for %), unit, presets, apply(v) }
+ */
+function scrubField(o) {
+  const { min, max, step, scale = 1, unit = '' } = o;
+  let v = o.value, before = null, startV = v;
+  const decimals = step * scale < 1 ? 1 : 0;
+  const fmt = (x) => `${(x * scale).toFixed(decimals)}${unit}`;
+  const label = el('span', { class: 'scrub-label', title: 'Drag to change (⇧ for fine steps)' }, o.label);
+  const input = el('input', { type: 'text', class: 'scrub-value', value: fmt(v), spellcheck: false, autocomplete: 'off' });
+  const presetBtn = o.presets?.length ? el('button', { class: 'scrub-presets', title: 'Presets', tabindex: -1 }, '▾') : null;
+  const wrap = el('div', { class: 'scrub' }, label, input, presetBtn);
+
+  const set = (nv) => {
+    nv = +clamp(Math.round(nv / step) * step, min, max).toFixed(6);
+    if (!before) { before = snapshot(); startV = v; }
+    if (nv !== v) { v = nv; o.apply(v); persist(); broadcastState(); }
+    input.value = fmt(v);
+  };
+  const finish = () => {
+    if (before && v !== startV) pushUndo(before);
+    before = null;
+    renderLayers();
+    syncControls();
+  };
+
+  // Drag on the label: the full range over ~200 px.
+  let drag = null;
+  label.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || input.disabled) return;
+    e.preventDefault();
+    label.setPointerCapture(e.pointerId);
+    drag = { acc: 0, from: v };
+    document.body.classList.add('scrubbing');
+  });
+  label.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    drag.acc += e.movementX * ((max - min) / 200) * (e.shiftKey ? 0.1 : 1);
+    set(drag.from + drag.acc);
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    document.body.classList.remove('scrubbing');
+    finish();
+  };
+  label.addEventListener('pointerup', endDrag);
+  label.addEventListener('pointercancel', endDrag);
+
+  // Typing a value
+  const parse = () => {
+    const n = parseFloat(input.value.replace(',', '.'));
+    if (Number.isFinite(n)) set(n / scale);
+    input.value = fmt(v);
+  };
+  input.addEventListener('focus', () => setTimeout(() => input.select(), 0));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { parse(); input.blur(); }
+    else if (e.key === 'Escape') { input.value = fmt(v); input.blur(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      set(v + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1));
+      input.select();
+    } else return;
+    e.stopPropagation();
+  });
+  input.addEventListener('blur', () => { parse(); if (before) finish(); });
+
+  presetBtn?.addEventListener('click', (e) => {
+    if (input.disabled) return;
+    const id = `scrub-${o.label}`;
+    if (menuForId === id) { closeMenu(); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    openMenu(r.left, r.bottom + 4, id, o.presets.map((p) => ({
+      label: fmt(p), checked: Math.abs(p - v) < 1e-9, action: () => { set(p); finish(); },
+    })));
+  });
+  return wrap;
+}
+const PCT_PRESETS = [0, 0.25, 0.5, 0.75, 1];
+
+// Boxed dropdown fields: clicking the label opens the list too (a <label> alone only focuses it).
+document.addEventListener('click', (e) => {
+  const span = e.target.closest?.('.field > span');
+  const sel = span?.parentElement.querySelector(':scope > select');
+  if (!sel || sel.disabled) return;
+  e.preventDefault();
+  try { sel.showPicker(); } catch { sel.focus(); }
+});
+const pctField = (label, value, apply, min = 0) => scrubField({
+  label, value, min, max: 1, step: 0.01, scale: 100, unit: '%', presets: PCT_PRESETS.filter((p) => p >= min), apply,
+});
+
 function syncControls() {
   $('#calib').checked = view.calib;
   $('#scene-fade').value = String(state.sceneFade ?? 1);
@@ -1096,7 +1192,7 @@ function openMenu(x, y, forId, items = selectionMenuItems()) {
 
 // Close on any click outside the menu (the "…" buttons toggle it themselves).
 document.addEventListener('pointerdown', (e) => {
-  if (menuEl && !menuEl.contains(e.target) && !e.target.closest('.more, #canvas-menu')) closeMenu();
+  if (menuEl && !menuEl.contains(e.target) && !e.target.closest('.more, #canvas-menu, .scrub-presets')) closeMenu();
 }, true);
 window.addEventListener('blur', closeMenu);
 
@@ -1373,11 +1469,10 @@ function renderGroupEditor() {
     if (effect?.uses && !effect.uses.includes(key)) {
       node.classList.add('inactive');
       node.title = `Not used by ${effect.name}`;
-      node.querySelectorAll('input, select').forEach((c) => { c.disabled = true; });
+      node.querySelectorAll('input, select, button').forEach((c) => { c.disabled = true; });
     }
     return node;
   };
-  const rangeOut = (v, fmt = (x) => x) => el('output', {}, fmt(v));
 
   const effectSel = el('select', {}, EFFECTS.map((e) => el('option', { value: e.id, selected: e.id === g.effect }, e.name)));
   // Effect changes rebuild the panel (video shows different controls).
@@ -1385,16 +1480,24 @@ function renderGroupEditor() {
   const videoFxSel = el('select', {}, VIDEO_FX.map(([v, label]) => el('option', { value: v, selected: v === (g.videoFx || 'none') }, label)));
   videoFxSel.addEventListener('change', () => change(() => { g.videoFx = videoFxSel.value; }));
 
-  const mkRange = (key, min, max, step, fmt) => {
-    const out = rangeOut(g[key], fmt);
-    const input = liveField(el('input', { type: 'range', min, max, step, value: g[key] }), (i) => { g[key] = +i.value; out.value = fmt(+i.value); });
-    return [input, out];
+  // Color swatch with its letter inside, black on light colors and white on dark ones.
+  const swatch = (key, letter) => {
+    const letterEl = el('span', { class: 'swatch-letter' }, letter);
+    const contrast = (hex) => {
+      const n = parseInt(hex.slice(1), 16);
+      const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+      letterEl.style.color = lum > 0.6 ? '#000' : '#fff';
+    };
+    contrast(g[key]);
+    const input = liveField(el('input', { type: 'color', value: g[key] }), (i) => { g[key] = i.value; contrast(i.value); });
+    return el('label', { class: 'swatch', title: `Color ${letter}` }, input, letterEl);
   };
+  const mkPct = (key, label) => pctField(label, g[key] ?? 1, (v) => { g[key] = v; });
+  const pair = (...nodes) => el('div', { class: 'scrub-row' }, ...nodes.filter(Boolean));
   const mkSelect = (key, options) => liveField(
     el('select', {}, options.map(([v, label]) => el('option', { value: v, selected: v === g[key] }, label))),
     (i) => { g[key] = i.value; },
   );
-  const pct = (v) => `${Math.round(v * 100)}%`;
 
   const specific = isVideo
     ? [
@@ -1405,13 +1508,13 @@ function renderGroupEditor() {
       field('Beat effect', videoFxSel),
       ...(g.videoFx && g.videoFx !== 'none' ? [
         field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; })),
-        field('Depth', ...mkRange('fxDepth', 0, 1, 0.01, pct)),
+        pair(mkPct('fxDepth', 'Depth')),
       ] : []),
     ]
     : [
       el('div', { class: 'color-row' },
-        usedBy('A', field('Color A', liveField(el('input', { type: 'color', value: g.colorA }), (i) => { g.colorA = i.value; }))),
-        usedBy('B', field('Color B', liveField(el('input', { type: 'color', value: g.colorB }), (i) => { g.colorB = i.value; }))),
+        usedBy('A', swatch('colorA', 'A')),
+        usedBy('B', swatch('colorB', 'B')),
         usedBy('speed', field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; }))),
       ),
     ];
@@ -1423,16 +1526,17 @@ function renderGroupEditor() {
     field('Style', effectSel),
     el('div', { class: 'muted small', id: 'effect-desc' }, effect?.desc || ''),
     ...specific,
-    isVideo ? null : usedBy('width', field('Line width', ...mkRange('border', 1, 40, 1, (v) => `${v}px`))),
-    effect?.uses?.includes('tail') ? field('Tail length', ...mkRange('tail', 0.05, 0.95, 0.01, pct)) : null,
+    isVideo ? null : pair(
+      usedBy('width', scrubField({ label: 'Line width', value: g.border, min: 1, max: 40, step: 1, unit: 'px', presets: [1, 2, 4, 8, 16], apply: (v) => { g.border = v; } })),
+      effect?.uses?.includes('tail') ? scrubField({ label: 'Tail', value: g.tail ?? 0.35, min: 0.05, max: 0.95, step: 0.01, scale: 100, unit: '%', presets: [0.1, 0.25, 0.5, 0.75, 0.95], apply: (v) => { g.tail = v; } }) : null,
+    ),
     // How strongly it ends up in the result, and how it combines with the groups below
     section('Mix'),
-    field('Brightness', ...mkRange('intensity', 0, 1, 0.01, pct)),
+    pair(mkPct('intensity', 'Brightness'), mkPct('opacity', 'Opacity')),
     field('Blend', liveField(el('select', { title: BLEND_MODES.map((m) => `${m.name}: ${m.desc}`).join('\n') },
       BLEND_MODES.map((m) => el('option', { value: m.id, selected: m.id === (g.blend || 'normal') }, m.name))), (i) => { g.blend = i.value; })),
-    field('Opacity', ...mkRange('opacity', 0, 1, 0.01, pct)),
     section('Audio'),
-    field('React', ...mkRange('audio', 0, 1, 0.01, pct)),
+    pair(mkPct('audio', 'React')),
   ].filter(Boolean));
   box.querySelectorAll('input[type="range"]').forEach(syncRange);
 }
@@ -1938,16 +2042,12 @@ function photoRow(ph) {
 
 function renderPhotoEditor(box) {
   const ph = state.refPhoto;
-  const out = el('output', {}, `${Math.round(ph.opacity * 100)}%`);
-  const opacity = liveField(el('input', { type: 'range', min: 0.1, max: 1, step: 0.01, value: ph.opacity }), (i) => {
-    ph.opacity = +i.value;
-    out.value = `${Math.round(ph.opacity * 100)}%`;
-  });
+  const opacity = el('div', { class: 'scrub-row' }, pctField('Opacity', ph.opacity, (v) => { ph.opacity = v; }, 0.1));
   const gray = el('input', { type: 'checkbox', checked: ph.gray });
   gray.addEventListener('change', () => change(() => { ph.gray = gray.checked; }));
   box.replaceChildren(
     el('div', { class: 'muted small photo-name' }, ph.name),
-    field('Opacity', opacity, out),
+    opacity,
     el('label', { class: 'check' }, gray, ' Grayscale'),
     el('div', { class: 'muted small' }, `Shown in the editor only, never projected. Effects are dimmed while the photo is visible.`),
     el('div', { class: 'row-actions' },
