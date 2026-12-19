@@ -47,6 +47,8 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 
 **Fold panels away.** Click the header of **Scenes**, **Slideshow**, **Tempo & Audio** or **Output** to fold it down to just its header; click again to open it. Layers and Properties then get the space. A folded header still shows the essentials: the current scene, the slideshow countdown (▶ Next in … s), the BPM with the beat dots, and the output state (in orange when the projector window is no longer fullscreen). Shortcut keys keep working while a panel is folded, and the app remembers which panels you folded. When Layers, Scenes or Properties get too long, only their list scrolls; the header stays in place.
 
+![The editor with Scenes, Slideshow, Tempo & Audio and Output folded down to their headers (outlined in orange), leaving the full height to Layers and Properties. The folded headers read: Scenes "Party", Slideshow "▶ Next in 25 s" in green, Tempo & Audio with the four beat dots and "124.0 BPM", and Output "Preview only".](guide/folded-panels.png)
+
 ## 2. Connect the projector and extend your screen
 
 1. Connect the projector and switch it on.
