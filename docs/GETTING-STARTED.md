@@ -167,7 +167,7 @@ Number fields work like a slider: **drag the label** to change the value (⇧ fo
 
 **Photo:** choose the *Photo* style, then an image (JPEG, PNG and other image formats). It has the same *Fit*, *Mapping* and *Beat Effect* settings as video. Very large photos are scaled down to 4096 pixels on the longest side, which is still more than a projector shows.
 
-**The media folder.** Keep your videos and photos in the `media` folder inside the app's folder. They are listed under *Media Folder* in the Source and Image menus, so you pick them without a file dialog (which can make the projector drop out of fullscreen). Files you choose with *Choose … File…* from elsewhere are stored in the browser. When a project is imported on another computer or in another browser, those files are missing there: the app then looks for a file with the same name in the `media` folder and uses it. Only files directly in `media` are listed, not those in subfolders.
+**The media folder.** Keep your videos and photos in the `media` folder inside the app's folder. They are listed under *Media Folder* in the Source and Image menus, so you pick them without a file dialog (which can make the projector drop out of fullscreen). Files you choose with *Choose … File…* from elsewhere are stored in the browser. When a project is imported on another computer or in another browser, those files are missing there: the app then looks for a file with the same name in the `media` folder and uses it. This also works for the reference photo. Only files directly in `media` are listed, not those in subfolders.
 
 ## 10. Create scenes
 

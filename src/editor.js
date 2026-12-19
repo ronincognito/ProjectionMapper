@@ -9,7 +9,7 @@ import { now, beatsAt, retime } from './clock.js';
 import { AudioInput, AUDIO_BANDS } from './audio.js';
 import { BeatTracker } from './beat.js';
 import { channel } from './sync.js';
-import { MediaManager, putFile, getFile, cleanupFiles, listCameras, requestCameraAccess, listMediaFolder, VIDEO_EXT, IMAGE_EXT } from './media.js';
+import { MediaManager, putFile, getFile, cleanupFiles, listCameras, requestCameraAccess, listMediaFolder, VIDEO_EXT, IMAGE_EXT, folderUrl } from './media.js';
 import {
   defaultProject, normalizeProject, loadProject, saveProject,
   makeGroup, makeShape, quadAt, newId, SPEEDS, LOOK_KEYS, PHOTO_DEFAULTS,
@@ -839,9 +839,15 @@ function setBpm(bpm) {
 /** Tap tempo. The first tap of a series is the downbeat (beat 1); later taps set the
  *  tempo (average of the last 8) and keep the beat phase on the latest tap. */
 let tapCount = 0; // taps in the current series
-function tap() {
+/**
+ * When a key or click really happened: its event's own timestamp, on the same clock as now().
+ * The handler can run a little later when the app is busy drawing (e.g. copying a 4K video frame).
+ */
+const pressTime = (e) => (e?.timeStamp > 0 ? Math.min(performance.timeOrigin + e.timeStamp, now()) : now());
+
+function tap(e) {
   setAutoTempo(false); // tapping takes over from automatic tempo
-  const t = now();
+  const t = pressTime(e);
   if (taps.length && t - taps[taps.length - 1] > 2000) { taps = []; tapCount = 0; }
   taps.push(t);
   tapCount++;
@@ -862,9 +868,11 @@ function tap() {
  * While Auto Tempo is locked, R instead makes the detected beat nearest the press the downbeat,
  * and keeps how far the press was off that beat as a timing offset (see autoResync).
  */
-function resync() {
-  if (autoTempo && auto.locked) { autoResync(); return; }
-  const t = now();
+let downbeatPress = -Infinity; // time of the last R: dot 1 flashes right then, also when Auto Tempo moves the one
+function resync(e) {
+  downbeatPress = pressTime(e);
+  if (autoTempo && auto.locked) { autoResync(downbeatPress); return; }
+  const t = downbeatPress;
   const { bpm, origin } = state.tempo;
   const beats = beatsAt(state.tempo, t);
   const expected = Math.round(beats / 4) * 4;           // nearest downbeat the clock expected
@@ -2107,8 +2115,7 @@ const fmtOffset = () => {
   return `${ms >= 0 ? '+' : '−'}${Math.abs(ms)} ms`;
 };
 
-function autoResync() {
-  const t = now();
+function autoResync(t = now()) {
   const per = 60000 / state.tempo.bpm;
   const k = Math.round(beatsAt(state.tempo, t));          // beat (as shown now) nearest the press
   let beatAt = state.tempo.origin - auto.offset + k * per; // where that beat was detected
@@ -2276,8 +2283,8 @@ window.addEventListener('keydown', (e) => {
     case 'c': setView({ calib: !view.calib }); break;
     case 'g': setView({ testPattern: !view.testPattern }); break;
     case 'b': setView({ blackout: !view.blackout }); break;
-    case 't': tap(); break;
-    case 'r': resync(); break;
+    case 't': tap(e); break;
+    case 'r': resync(e); break;
     case 'q': addQuad(); break;
     case 'p': setMode(mode === 'draw' ? 'select' : 'draw'); break;
     case 'n': if (!mod) setCanvasPref('names', !canvasPrefs.names); break;
@@ -2341,7 +2348,10 @@ function syncPhoto() {
   if (id === photoBitmapId || id === photoLoadingId) return;
   if (!id) { photoBitmap = null; photoBitmapId = null; renderer?.setPhoto(null); return; }
   photoLoadingId = id;
-  getFile(id).then((blob) => (blob ? decodePhoto(blob) : null)).then((bmp) => {
+  const name = state.refPhoto.name;
+  // Missing in this browser (e.g. an imported project): use the file with the same name from the media folder.
+  const fromFolder = () => (name ? fetch(folderUrl(name)).then((r) => (r.ok ? r.blob() : null)).catch(() => null) : null);
+  getFile(id).then((blob) => blob || fromFolder()).then((blob) => (blob ? decodePhoto(blob) : null)).then((bmp) => {
     if (photoLoadingId !== id) return;
     photoLoadingId = null;
     photoBitmap = bmp;
@@ -2781,6 +2791,17 @@ function frame() {
   const env = ms < 60 ? 1 : Math.exp(-(ms - 60) / 110);
   cur.style.opacity = (0.2 + 0.8 * env).toFixed(2);
   if (cur === beatDots[0]) cur.style.transform = `scale(${(1 + 0.6 * env).toFixed(2)})`;
+  // R: dot 1 flashes at the press itself, so you see it right away (with Auto Tempo the one moves to the
+  // nearest detected beat, which may have just passed or still be coming).
+  const sincePress = now() - downbeatPress;
+  if (sincePress < 600) {
+    const penv = sincePress < 60 ? 1 : Math.exp(-(sincePress - 60) / 110);
+    const d0 = beatDots[0];
+    const o = Math.max(cur === d0 ? 0.2 + 0.8 * env : 0.2, 0.2 + 0.8 * penv);
+    d0.style.opacity = o.toFixed(2);
+    d0.style.transform = `scale(${(1 + 0.6 * ((o - 0.2) / 0.8)).toFixed(2)})`;
+    if (foldDots[0]?.offsetParent) { foldDots[0].style.opacity = d0.style.opacity; foldDots[0].style.transform = d0.style.transform; }
+  }
   const fcur = foldDots[bi];
   if (fcur && fcur.offsetParent) { fcur.style.opacity = cur.style.opacity; fcur.style.transform = cur.style.transform; }
   if (frameCount % 6 === 0) updateFoldSummaries();

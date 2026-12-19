@@ -54,7 +54,7 @@ How it works: each shape is drawn as its bounding box. The fragment shader tests
 ## Video notes
 
 - **Media folder:** put videos and photos in the `media/` folder next to `index.html` (kept out of Git). They appear under *Media Folder* in the Source / Image menus and play straight from there, without a file dialog. Only files directly in `media/` are listed, not subfolders.
-- Files chosen with *Choose … File…* are stored in the browser (IndexedDB), not in the exported JSON. When such a file is missing (another computer or browser, or after importing a project), the app looks for a file with the same name in `media/`; otherwise choose it again.
+- Files chosen with *Choose … File…* are stored in the browser (IndexedDB), not in the exported JSON. When such a file is missing (another computer or browser, or after importing a project), the app looks for a file with the same name in `media/` (also for the reference photo); otherwise choose it again.
 - The editor preview and the output window each play their own copy, so a file video can drift slightly between the two. The projector output is what counts.
 - Cameras: if Chrome asks for camera permission again in the output window, allow it there (choose "Allow on every visit" to avoid this).
 
