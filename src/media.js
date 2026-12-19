@@ -123,6 +123,9 @@ export class MediaManager {
     const fading = f && now() < f.start + f.dur;
     const looks = [...project.groups, ...(fading ? Object.values(f.from?.groups || {}) : [])];
     for (const g of looks) {
+      // A hidden group's video is closed so it doesn't take decoding time; it restarts when shown.
+      // (Photos stay loaded: they cost nothing per frame.)
+      if (g.hidden && g.effect === 'video') continue;
       const [k, m] = sourceOf(g);
       if (k) needed.set(k, m);
     }
@@ -142,7 +145,10 @@ export class MediaManager {
 
   /** Status line for the Properties panel of a video or photo group. */
   groupStatus(g) {
-    if (g.effect !== 'photo') return this.status(g.media);
+    if (g.effect !== 'photo') {
+      if (g.hidden && g.media && !this.entries.has(mediaKey(g.media))) return 'Not playing while the group is hidden';
+      return this.status(g.media);
+    }
     if (!g.image) return 'No image selected';
     const e = this.entries.get(imageKey(g.image));
     if (!e) return '';
