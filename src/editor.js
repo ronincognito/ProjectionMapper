@@ -1964,20 +1964,33 @@ const auto = { locked: false, candidate: null, count: 0, phaseMiss: 0, since: 0,
 // series starts over. Kept across songs (the projector delay is the same for every song), so R only
 // fine-tunes; cleared when Auto Tempo is turned off.
 const OFFSET_SERIES_GAP = 8000;
-const fmtOffset = () => `${auto.offset >= 0 ? '+' : '−'}${Math.abs(Math.round(auto.offset))} ms`;
+// A whole beat earlier or later is the same timing: show and keep the offset within half a beat.
+const wrapOffset = (ms, per) => ms - Math.round(ms / per) * per;
+const fmtOffset = () => {
+  const ms = Math.round(wrapOffset(auto.offset, 60000 / state.tempo.bpm));
+  return `${ms >= 0 ? '+' : '−'}${Math.abs(ms)} ms`;
+};
 
 function autoResync() {
   const t = now();
   const per = 60000 / state.tempo.bpm;
   const k = Math.round(beatsAt(state.tempo, t));          // beat (as shown now) nearest the press
-  const beatAt = state.tempo.origin - auto.offset + k * per; // where that beat was detected
+  let beatAt = state.tempo.origin - auto.offset + k * per; // where that beat was detected
   const last = auto.presses[auto.presses.length - 1];
   if (!last || t - last.t > OFFSET_SERIES_GAP) auto.presses = [];
-  auto.presses.push({ t, off: t - beatAt });
+  // Count this press against the same detected beat as the series' first press (a whole beat
+  // apart is the same timing), so the average makes sense.
+  let off = t - beatAt;
+  if (auto.presses.length) {
+    const m = Math.round((auto.presses[0].off - off) / per);
+    off += m * per; beatAt -= m * per;
+  }
+  auto.presses.push({ t, off });
   if (auto.presses.length > 8) auto.presses.shift();
-  auto.offset = auto.presses.reduce((a, p) => a + p.off, 0) / auto.presses.length;
+  const avg = auto.presses.reduce((a, p) => a + p.off, 0) / auto.presses.length;
+  auto.offset = wrapOffset(avg, per);
   // That beat becomes the downbeat (beat 0), shifted by the offset.
-  change((s) => { s.tempo = { bpm: state.tempo.bpm, origin: beatAt + auto.offset }; }, { history: false, rebuild: false });
+  change((s) => { s.tempo = { bpm: state.tempo.bpm, origin: beatAt + avg }; }, { history: false, rebuild: false });
   flash($('#resync'));
   setAutoStatus(`Locked · ${fmtOffset()}`, autoInfo.textContent);
 }
