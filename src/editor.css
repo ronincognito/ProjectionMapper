@@ -205,6 +205,11 @@ h2 {
 }
 .tree-row:hover { background: var(--panel-2); }
 .tree-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Renaming in place: the name becomes a text field of about the same size (styled like the focused fields) */
+input.name-edit {
+  flex: 1; min-width: 0; height: 22px; margin: -2px 0 -2px -6px; padding: 0 5px; box-sizing: border-box;
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid #4a505e; border-radius: 4px; outline: none;
+}
 .tree-row.selected { background: #3a3110; border-color: var(--accent); }
 .group-row { font-weight: 600; margin-top: 4px; }
 .group-row:first-child { margin-top: 0; }
@@ -395,6 +400,12 @@ button.switch[aria-checked="true"] i { transform: translateX(14px); background: 
   position: absolute; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 20px; padding: 0; max-width: 40%;
   font-size: 11px; color: var(--text); white-space: nowrap; pointer-events: none; z-index: 1;
 }
+/* Centered just above the output area while the slideshow runs */
+.slideshow-tag {
+  position: absolute; height: 20px; line-height: 20px; white-space: nowrap; pointer-events: auto; z-index: 1;
+  font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #fb923c;
+}
+.slideshow-tag[hidden] { display: none; }
 .scene-tag[hidden] { display: none; } /* display: flex above would otherwise override [hidden] */
 .scene-tag-name { overflow: hidden; text-overflow: ellipsis; opacity: .4; } /* dimmed like a hidden layer */
 .scene-tag .scene-update { pointer-events: auto; padding: 0 2px; height: 16px; line-height: 16px; }

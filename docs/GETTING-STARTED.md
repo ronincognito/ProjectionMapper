@@ -148,15 +148,15 @@ The photo is never perfect, so finish the shapes while looking at the wall.
 
 Effects belong to **groups**, not to single shapes: every shape in a group shows the group's effect. That makes it easy to change many surfaces at once.
 
-1. In the **Layers** panel, click **+ Group** to make a group. It appears above the selected group, or at the top.
+1. In the **Layers** panel, click **+ Group** to make a group. It appears above the selected group, or at the top. To rename a group or shape, double-click its name (or select it and press Enter), type the new name and press Enter; Esc cancels.
 2. Drag shapes into groups: for example *Walls*, *Door and Windows*, *Art*.
 3. Select a group (or one of its shapes) to edit it in the **Properties** panel (top right):
    - **Effect → Style:** Solid, Gradient, Pulse, Strobe, Scan Line, Outline, Outline Glow, Edge Tracer, Rainbow, Stripes, Rings, Alternate A/B, Chase or Video. The line under the menu explains each one.
-   - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them.
+   - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them. For Edge Tracer, **Direction** sets which way the light runs around each shape on the wall: clockwise or counterclockwise, however the shape was drawn.
    - **Mix:** **Brightness** sets how bright the group is. **Blend** sets how it combines with the groups below it (Add for overlapping light, Multiply as a colour filter), and **Opacity** how much of them shows through.
    - **Audio:** see section 12.
 
-   ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail; Mix section with Brightness, then Blend and Opacity on one row; Audio section with React To Bass and Amount 75% on one row.](guide/properties.png)
+   ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail, and Direction Clockwise; Mix section with Brightness, then Blend and Opacity on one row; Audio section with React To Bass and Amount 75% on one row.](guide/properties.png)
 
 4. The order in Layers matters: groups higher in the list are drawn on top of the ones below.
 5. The **eye icon** hides a group or shape. Right-click any row for more options.
@@ -169,7 +169,7 @@ Number fields work like a slider: **drag the label** to change the value (⇧ fo
 
 A **scene** stores the look of every group (effect, colours, speed, blend…) and which shapes are visible. Switching scenes changes the whole show at once.
 
-1. Set up a look and click **+ Scene** in the Scenes panel. Rename it with **Rename** in its menu (**···** or right-click).
+1. Set up a look and click **+ Scene** in the Scenes panel. Rename it by double-clicking its name (or with **Rename** in its menu, **···** or right-click): type the new name and press Enter; Esc cancels.
 2. Change the look, and click **+ Scene** again for the next one. Make as many as you like.
 3. Recall a scene by clicking it, or with keys **1–9** (in list order). Drag scenes to reorder them.
 4. **Editing a scene:** recall it and change things. The scene name above the stage and the scene row show a **⤓** icon: click it to store the changes in the scene.
@@ -184,7 +184,7 @@ The **Slideshow** panel (bottom left) plays the scenes one after another.
 
 1. **Duration:** how long each scene stays, from 4 seconds to 5 minutes. Drag the label, type a value (like `30`, `1:30` or `2m`) or pick one from **▾**.
 2. **Crossfade:** how scene changes blend, from **Cut** to several seconds. This applies to every scene change, also when you click a scene or press 1–9.
-3. Click **▶ Play**. The slideshow starts with the current scene and loops through the list. The playing scene shows its progress in the list.
+3. Click **▶ Play**. The slideshow starts with the current scene and loops through the list. The playing scene shows its progress in the list, and **▶ Slideshow running** appears in orange above the middle of the stage, so you can see at a glance that a show is on.
 4. It stops when you click **■ Stop**, select something in Layers or the scene list, click on the stage, or press 1–9. That way you can take over by hand at any moment.
 
 ## 12. Tempo and audio

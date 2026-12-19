@@ -5,7 +5,7 @@ import { EFFECTS } from './shaders.js';
 const STORAGE_KEY = 'projection-mapper/project/v1';
 
 export const SPEEDS = [0.25, 0.5, 1, 2, 4];
-export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand'];
+export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand', 'direction'];
 
 export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 9);
 
@@ -21,6 +21,7 @@ const GROUP_DEFAULTS = {
   videoFx: 'none', // beat effect on top of video: none | pulse | strobe
   fxDepth: 0.8,    // 0..1, how dark the video gets between flashes
   tail: 0.35,      // edge tracer: tail length, fraction of the shape's outline
+  direction: 'cw', // edge tracer: cw | ccw, as seen on the wall (whatever order the corners were drawn in)
 };
 
 export function makeGroup(name, effect = 'pulse', colorA = '#00e5ff', colorB = '#ff2bd6') {

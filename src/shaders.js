@@ -24,7 +24,7 @@ export const EFFECTS = [
   { id: 'strobe', code: 3, name: 'Strobe', desc: 'Hard on/off on the beat. Raise speed for 8ths/16ths.', uses: ['A', 'speed'] },
   { id: 'scan', code: 4, name: 'Scan Line', desc: 'Bar sweeping top→bottom, follows perspective.', uses: ['A', 'B', 'speed'] },
   { id: 'outline', code: 5, name: 'Outline Glow', desc: 'Glowing border breathing with the beat.', uses: ['A', 'speed', 'width'] },
-  { id: 'tracer', code: 6, name: 'Edge Tracer', desc: 'A light running around the edges; its tail fades from A to B.', uses: ['A', 'B', 'speed', 'width', 'tail'] },
+  { id: 'tracer', code: 6, name: 'Edge Tracer', desc: 'A light running around the edges; its tail fades from A to B.', uses: ['A', 'B', 'speed', 'width', 'tail', 'direction'] },
   { id: 'rainbow', code: 7, name: 'Rainbow', desc: 'Hue cycle across the surface.', uses: ['speed'] },
   { id: 'stripes', code: 8, name: 'Stripes', desc: 'Moving diagonal A/B stripes.', uses: ['A', 'B', 'speed'] },
   { id: 'rings', code: 9, name: 'Rings', desc: 'Ring expanding from the center on each beat.', uses: ['A', 'B', 'speed'] },
@@ -79,6 +79,7 @@ uniform float uAspect;  // target aspect / video aspect
 uniform int uVideoFx;   // beat effect on video: 0 none, 1 pulse, 2 strobe
 uniform float uFxDepth; // how far the beat effect darkens the video (0..1)
 uniform float uTail;    // edge tracer: tail length as a fraction of the perimeter
+uniform bool uReverse;  // edge tracer: run against the corner order (to get the chosen direction on the wall)
 
 const float TAU = 6.2831853;
 
@@ -150,7 +151,8 @@ void main() {
   } else if (uEffect == 6) {     // edge tracer
     // Comet: head in color A, the tail shifts to color B while it fades out.
     float head = fract(b * 0.25);
-    float behind = fract(head - perimPos);   // 0 at the head, growing along the tail
+    float pos = uReverse ? 1.0 - perimPos : perimPos;
+    float behind = fract(head - pos);        // 0 at the head, growing along the tail
     float len = max(uTail, 0.01);
     float t = clamp(behind / len, 0.0, 1.0);  // position along the tail (0..1)
     float fade = behind < len ? 1.0 - t * t : 0.0;

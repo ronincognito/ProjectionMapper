@@ -784,8 +784,8 @@ const multiGroupSelection = () => new Set(selShapes().map((x) => x.group)).size 
 /** Delete button / key: the selected shape, or the group if the group itself is selected. */
 function renameSelection() {
   const s = selShape();
-  if (s) rename('Shape name', s.name, (n) => { s.name = n; });
-  else if (groupFocused) { const g = selGroup(); rename('Group name', g.name, (n) => { g.name = n; }); }
+  if (s) renameShape(s);
+  else if (groupFocused) renameGroup(selGroup());
 }
 
 /** Is the selected shape (or focused group) already at the front / back of its list? */
@@ -1109,9 +1109,49 @@ function clearDropMarks() {
     .forEach((n) => n.classList.remove('drop-before', 'drop-after', 'drop-into'));
 }
 
-function rename(label, current, apply) {
-  const name = prompt(label, current);
-  if (name && name.trim()) change(() => apply(name.trim()));
+/**
+ * Rename in place: the name in the list row becomes a text field (name selected). Enter or clicking
+ * elsewhere saves, Esc cancels. While editing, that list is not redrawn (it would remove the field).
+ */
+let renaming = null; // { list: 'layers' | 'scenes', finish(save) } while a name is being edited
+function renameInPlace(list, findRow, current, apply) {
+  renaming?.finish(true); // a rename still open is saved first (this redraws its list)
+  const row = findRow();
+  const nameEl = row?.querySelector('.name');
+  if (!nameEl) return;
+  const input = el('input', { class: 'name-edit', type: 'text', value: current, spellcheck: false, 'aria-label': 'Name' });
+  const stop = (e) => e.stopPropagation(); // clicks in the field don't select, recall or drag the row
+  for (const t of ['click', 'dblclick', 'mousedown', 'pointerdown', 'contextmenu']) input.addEventListener(t, stop);
+  row.draggable = false;
+  nameEl.replaceWith(input);
+  input.scrollIntoView({ block: 'nearest' });
+  input.focus();
+  input.select();
+  const finish = (save) => {
+    if (renaming?.input !== input) return;
+    renaming = null;
+    const name = input.value.trim();
+    if (save && name && name !== current) change(() => apply(name));
+    else if (list === 'layers') renderLayers(); else renderScenes();
+  };
+  renaming = { list, input, finish };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+function renameShape(s) {
+  if (collapsed.has(s.group)) { setCollapsed(s.group, false); renderLayers(); } // show its row first
+  renameInPlace('layers', () => document.querySelector(`#layer-tree [data-shape-id="${s.id}"]`), s.name, (n) => { const x = state.shapes.find((y) => y.id === s.id); if (x) x.name = n; });
+}
+function renameGroup(g) {
+  renameInPlace('layers', () => document.querySelector(`#layer-tree [data-group-id="${g.id}"]`), g.name, (n) => { const x = state.groups.find((y) => y.id === g.id); if (x) x.name = n; });
+}
+function renameScene(sc) {
+  if ($('.scenes').classList.contains('folded')) setFolded($('.scenes'), false);
+  renameInPlace('scenes', () => document.querySelector(`#scene-list [data-scene-id="${sc.id}"]`), sc.name, (n) => { const x = state.scenes.find((y) => y.id === sc.id); if (x) x.name = n; });
 }
 
 const halfAfter = (node, e) => {
@@ -1291,6 +1331,7 @@ function shapeRow(s, g) {
 
 let selectedSet = new Set();
 function renderLayers() {
+  if (renaming?.list === 'layers') return; // redrawn when the name is done
   const tree = $('#layer-tree');
   const sel = selShape();
   selectedSet = new Set(selShapes().map((x) => x.id));
@@ -1360,11 +1401,16 @@ $('#layer-tree').addEventListener('dblclick', (e) => {
   const groupRowEl = e.target.closest('[data-group-id]');
   if (shapeRowEl) {
     const s = state.shapes.find((x) => x.id === shapeRowEl.dataset.shapeId);
-    if (s) rename('Shape name', s.name, (n) => { s.name = n; });
+    if (s) renameShape(s);
   } else if (groupRowEl) {
     const g = state.groups.find((x) => x.id === groupRowEl.dataset.groupId);
-    if (g) rename('Group name', g.name, (n) => { g.name = n; });
+    if (g) renameGroup(g);
   }
+});
+$('#scene-list').addEventListener('dblclick', (e) => {
+  if (e.target.closest('button, input')) return;
+  const sc = state.scenes.find((x) => x.id === e.target.closest('[data-scene-id]')?.dataset.sceneId);
+  if (sc) renameScene(sc);
 });
 
 /** Bind an input that edits the selected group live; one undo step per gesture. */
@@ -1556,6 +1602,9 @@ function renderGroupEditor() {
       usedBy('width', scrubField({ label: 'Line Width', hint: 'Thickness of the lines, in pixels on a 1080p output (scales with the projector resolution).', value: g.border, min: 1, max: 40, step: 1, unit: 'px', presets: [1, 2, 4, 8, 16], apply: (v) => { g.border = v; } })),
       effect?.uses?.includes('tail') ? scrubField({ label: 'Tail', hint: 'Length of the light\'s tail, as a share of the shape\'s outline.', value: g.tail ?? 0.35, min: 0.05, max: 0.95, step: 0.01, scale: 100, unit: '%', presets: [0.1, 0.25, 0.5, 0.75, 0.95], apply: (v) => { g.tail = v; } }) : null,
     ),
+    effect?.uses?.includes('direction') ? pair(Object.assign(field('Direction', liveField(el('select', {},
+      [['cw', '↻ Clockwise'], ['ccw', '↺ Counterclockwise']].map(([v, name]) => el('option', { value: v, selected: v === (g.direction || 'cw') }, name))),
+      (i) => { g.direction = i.value; })), { title: 'Which way the light runs around each shape, as seen on the wall.' })) : null,
     // How strongly it ends up in the result, and how it combines with the groups below
     section('Mix'),
     // Brightness: the group's own light. Blend | Opacity: how it combines with the groups below.
@@ -1643,7 +1692,7 @@ function checkSceneDirty() {
 function sceneMenuItems(sc) {
   const i = state.scenes.indexOf(sc);
   return [
-    { label: 'Rename', action: () => rename('Scene name', sc.name, (n) => { sc.name = n; }) },
+    { label: 'Rename', action: () => renameScene(sc) },
     // The active scene only has something to update after an edit; other scenes can always take the current look.
     { label: 'Update to Current Look', action: () => updateScene(sc), disabled: sc.id === state.activeScene && !sceneIsDirty(sc) },
     { label: canvasPrefs.autoScenes ? 'Restore Previous Look' : 'Discard Unsaved Changes', action: () => revertScene(sc), disabled: !revertTarget(sc) },
@@ -1707,6 +1756,8 @@ function stopSlideshow() {
   updateSlideshowButton();
 }
 function updateSlideshowButton() {
+  slideshowTag.hidden = !slideshow;
+  placeSlideshowTag();
   const b = $('#slide-play');
   b.textContent = slideshow ? '■ Stop' : '▶ Play';
   b.classList.toggle('stop', !!slideshow); // red while running: stopping interrupts the show
@@ -1727,6 +1778,19 @@ function tickSlideshow() {
     row.classList.add('playing');
     row.style.setProperty('--p', `${clamp(1 - (slideshow.due - t) / hold, 0, 1) * 100}%`);
   }
+}
+
+/** “Slideshow running”, centered just above the output area while it plays. */
+const slideshowTag = $('#slideshow-tag');
+for (const t of ['pointerdown', 'mousedown', 'click']) slideshowTag.addEventListener(t, (e) => e.stopPropagation()); // hovering for the tooltip never stops the show
+function placeSlideshowTag() {
+  if (slideshowTag.hidden || align) { slideshowTag.style.visibility = align ? 'hidden' : ''; return; }
+  slideshowTag.style.visibility = '';
+  const o = outRect();
+  const x = Math.round(clamp(o.x + o.w / 2 - slideshowTag.offsetWidth / 2, 4, Math.max(4, fit.W - slideshowTag.offsetWidth - 4)));
+  const y = Math.round(clamp(o.y - slideshowTag.offsetHeight, 4, Math.max(4, fit.H - 24)));
+  if (slideshowTag.style.left !== `${x}px`) slideshowTag.style.left = `${x}px`;
+  if (slideshowTag.style.top !== `${y}px`) slideshowTag.style.top = `${y}px`;
 }
 
 /** Name of the scene being edited, shown just above the output area (plus ⤓ when it has unsaved changes). */
@@ -1764,12 +1828,13 @@ function moveSceneTo(id, targetId, after) {
 
 function renderScenes() {
   updateSceneTag();
+  if (renaming?.list === 'scenes') return; // redrawn when the name is done
   const list = $('#scene-list');
   list.replaceChildren(...state.scenes.map((sc, i) => dropTarget(el('div', {
     class: `row${sc.id === state.activeScene ? ' active' : ''}`,
     'data-scene-id': sc.id,
     draggable: true,
-    title: 'Click to recall · drag to reorder · right-click for options',
+    title: 'Click to recall · double-click to rename · drag to reorder · right-click for options',
     ondragstart: (e) => {
       draggingSceneId = sc.id;
       e.dataTransfer.effectAllowed = 'move';
@@ -2632,6 +2697,7 @@ function frame() {
   tickSlideshow();
   drawOverlay();
   placeSceneTag();
+  placeSlideshowTag();
 
   // One dot per beat of the bar: the current one flashes on the beat, then fades out quickly; the downbeat (white) also swells.
   const beat = Math.floor(beats);

@@ -57,7 +57,7 @@ function pixelAspect(verts, W, H) {
 const UNIFORMS = [
   'uBBox', 'uRes', 'uVerts', 'uCount', 'uInvH', 'uPerim', 'uBeats', 'uAudio', 'uMaster',
   'uEffect', 'uColA', 'uColB', 'uSpeed', 'uIntensity', 'uAudioAmt', 'uBorder', 'uSeed',
-  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uView', 'uDim', 'uOpacity', 'uBlend',
+  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uReverse', 'uView', 'uDim', 'uOpacity', 'uBlend',
 ];
 
 const FIT_INDEX = { stretch: 0, cover: 1, contain: 2 };
@@ -338,12 +338,13 @@ export class Renderer {
       if (!g || n < 3) return;
 
       this.vertBuf.fill(0);
-      let perim = 0;
+      let perim = 0, area2 = 0; // area2: twice the signed area (its sign = the direction of the corner order)
       for (let k = 0; k < n; k++) {
         const a = s.verts[k], b = s.verts[(k + 1) % n];
         this.vertBuf[k * 2] = a[0];
         this.vertBuf[k * 2 + 1] = a[1];
         perim += Math.hypot((b[0] - a[0]) * rw, (b[1] - a[1]) * rh);
+        area2 += a[0] * b[1] - b[0] * a[1];
       }
       const bb = bbox(s.verts);
       const pad = view.calib ? 1 : 0;
@@ -379,6 +380,8 @@ export class Renderer {
       gl.uniform1f(u.uAudio, audioOn ? (frame.audio[g.audioBand] ?? frame.audio.bass ?? 0) : 0);
       gl.uniform1f(u.uBorder, g.border);
       gl.uniform1f(u.uTail, g.tail ?? 0.35);
+      // y points down, so a positive area means the corners run clockwise on the wall
+      gl.uniform1i(u.uReverse, (area2 > 0) !== ((g.direction ?? 'cw') === 'cw') ? 1 : 0);
       // Blend mode and opacity. The calibration overlay always draws normally so its marks stay visible.
       const blend = view.calib ? 0 : Math.max(0, BLEND_INDEX[g.blend] ?? 0);
       this.setBlend(blend);
