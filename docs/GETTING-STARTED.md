@@ -45,6 +45,8 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 | 8 | **Tempo & Audio** | The beat that drives the effects: BPM, **Tap** (**T**), **Resync** (**R**: set the downbeat) and **Auto Tempo**. Below it, where the sound comes from (microphone or the Mac's own sound via BlackHole), on/off, and level meters for bass, mid and highs. |
 | 9 | **Output** | Opens the projector window and shows its status; calibration overlay, test pattern, blackout and the master brightness. |
 
+**Fold panels away.** Click the header of **Scenes**, **Slideshow**, **Tempo & Audio** or **Output** to fold it down to just its header; click again to open it. Layers and Properties then get the space. A folded header still shows the essentials: the current scene, the slideshow countdown (▶ Next in … s), the BPM with the beat dots, and the output state (in orange when the projector window is no longer fullscreen). Shortcut keys keep working while a panel is folded, and the app remembers which panels you folded. When Layers, Scenes or Properties get too long, only their list scrolls; the header stays in place.
+
 ## 2. Connect the projector and extend your screen
 
 1. Connect the projector and switch it on.

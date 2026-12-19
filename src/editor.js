@@ -1871,7 +1871,7 @@ $('#add-group').onclick = () => {
   change((s) => s.groups.splice(anchor ? s.groups.indexOf(anchor) : 0, 0, g));
   selectGroup(g.id);
 };
-$('#save-scene').onclick = () => { setFolded($('.scenes'), false); saveScene(); };
+$('#save-scene').onclick = saveScene;
 $('#slide-play').onclick = () => (slideshow ? stopSlideshow() : startSlideshow());
 // Any interaction in Layers or Scenes (not in the Slideshow panel itself) stops the slideshow.
 document.addEventListener('pointerdown', (e) => {
@@ -2670,7 +2670,7 @@ broadcastView();
 requestAnimationFrame(frame);
 
 // Foldable panels: clicking a header (not a control in it) folds the panel down to its header.
-// Remembered per browser. Clicking a control that acts on a folded panel opens it again.
+// Remembered per browser. A folded header hides its buttons (+ Scene) and shows a summary instead.
 const FOLD_KEY = 'projection-mapper/folded-panels';
 const FOLDABLE = ['scenes', 'slideshow-panel', 'tempo-panel', 'output-panel'];
 let foldedPanels;

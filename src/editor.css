@@ -157,14 +157,13 @@ kbd {
 /* The summary a folded panel shows in its header (e.g. the active scene, BPM and beat, output state) */
 section:not(.folded) > h2 > :is(.fold-summary, .fold-dots) { display: none; }
 .folded > h2 > .fold-summary {
-  display: block; margin-left: auto; margin-right: 8px; padding-left: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: block; margin-left: auto; padding-left: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 400; color: var(--muted);
   font-variant-numeric: tabular-nums; /* all digits equally wide: counting values don't shift the text */
 }
 /* A long summary is cut off with …; the title and a header button (+ Scene) never wrap */
 .folded > h2 { white-space: nowrap; }
-.folded > h2 > button { flex: none; }
-.folded > h2 > .fold-summary:last-child { margin-right: 0; }
+.folded > h2 > button { display: none; } /* e.g. + Scene: used with the panel open (to order and rename the new scene) */
 .folded > h2 > .fold-summary.ok { color: var(--ok); }
 .folded > h2 > .fold-summary.warn { color: #fb923c; }
 .folded > h2 > .fold-dots { display: flex; margin: 0 0 0 auto; padding-left: 12px; }
