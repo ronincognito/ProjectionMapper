@@ -143,6 +143,36 @@ kbd {
 /* Properties on top, taking all free space (scrolls when it grows); Tempo, Audio and Output at the bottom */
 .panel.right .properties-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-bottom: 0; }
 .panel.right :is(.tempo-panel, .output-panel) { flex: none; border-top: 1px solid var(--line); border-bottom: 0; }
+/* Scenes, Slideshow, Tempo & Audio and Output fold away to just their header (click the header) */
+.panel section.foldable > h2 { cursor: pointer; user-select: none; }
+.panel section.foldable > h2:hover { color: var(--text); }
+/* The whole header band is clickable: the hit area reaches out over the panel's padding (to the top and sides,
+   and to the bottom of the panel when folded). Controls in the header stay on top of it. */
+.panel section.foldable > h2 { position: relative; }
+.panel section.foldable > h2::before { content: ''; position: absolute; inset: -12px -14px 0; }
+.panel section.foldable.folded > h2::before { bottom: -12px; }
+.panel section.foldable > h2 > * { position: relative; }
+.panel section.foldable.folded > :not(h2) { display: none; }
+.panel section.foldable.folded > h2 { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+/* The summary a folded panel shows in its header (e.g. the active scene, BPM and beat, output state) */
+section:not(.folded) > h2 > :is(.fold-summary, .fold-dots) { display: none; }
+.folded > h2 > .fold-summary {
+  display: block; margin-left: auto; margin-right: 8px; padding-left: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 400; color: var(--muted);
+  font-variant-numeric: tabular-nums; /* all digits equally wide: counting values don't shift the text */
+}
+/* A long summary is cut off with …; the title and a header button (+ Scene) never wrap */
+.folded > h2 { white-space: nowrap; }
+.folded > h2 > button { flex: none; }
+.folded > h2 > .fold-summary:last-child { margin-right: 0; }
+.folded > h2 > .fold-summary.ok { color: var(--ok); }
+.folded > h2 > .fold-summary.warn { color: #fb923c; }
+.folded > h2 > .fold-dots { display: flex; margin: 0 0 0 auto; padding-left: 12px; }
+.folded > h2 > .fold-dots + .fold-summary { margin-left: 0; padding-left: 12px; }
+/* In the panels that scroll, only the content scrolls: the header stays pinned at the top. */
+.panel :is(.layers, .scenes, .properties-panel) { display: flex; flex-direction: column; overflow: hidden; }
+.panel :is(.layers, .scenes, .properties-panel) > h2 { flex: none; }
+.panel :is(.layers, .scenes, .properties-panel) > h2 + * { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .panel section {
   padding: 12px 14px; border-bottom: 1px solid var(--line);
   /* Each panel is slightly lit behind its title (fading out over 40px), with a thin highlight on top. */

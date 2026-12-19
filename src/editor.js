@@ -34,6 +34,7 @@ function el(tag, props = {}, ...children) {
 let state = loadProject() || defaultProject();
 let outputSize = { w: 1920, h: 1080 };
 let outputConnected = false;
+let outputFullscreen = false; // last reported by the output window
 const view = { calib: false, testPattern: false, blackout: false, selectedId: null, selectedIds: [], selectedVertex: -1 };
 let selectedGroupId = state.groups[0].id;
 let groupFocused = false; // true when the group itself was clicked (so Delete targets the group)
@@ -1826,6 +1827,7 @@ channel.on((msg) => {
   } else if (msg.type === 'outputSize') {
     outputSize = { w: msg.w, h: msg.h };
     outputConnected = true;
+    outputFullscreen = !!msg.fullscreen;
     // Warn when the projector isn't fullscreen (e.g. it dropped out): only a click + F in that window can fix it.
     const st = $('#output-status');
     st.textContent = msg.fullscreen
@@ -1869,7 +1871,7 @@ $('#add-group').onclick = () => {
   change((s) => s.groups.splice(anchor ? s.groups.indexOf(anchor) : 0, 0, g));
   selectGroup(g.id);
 };
-$('#save-scene').onclick = saveScene;
+$('#save-scene').onclick = () => { setFolded($('.scenes'), false); saveScene(); };
 $('#slide-play').onclick = () => (slideshow ? stopSlideshow() : startSlideshow());
 // Any interaction in Layers or Scenes (not in the Slideshow panel itself) stops the slideshow.
 document.addEventListener('pointerdown', (e) => {
@@ -2578,6 +2580,7 @@ function drawOverlay() {
 }
 
 const beatDots = [...document.querySelectorAll('#beat-dots i')]; // beats 1–4 of the bar
+const foldDots = []; // the same four dots in the folded Tempo & Audio header (filled in below)
 // Level meters: 16-segment LED strips with a peak-hold segment. Collapsible (remembered per browser).
 const SEGMENTS = 16, PEAK_HOLD = 300, PEAK_FALL = 40; // ms
 const metersBox = $('#meters-box');
@@ -2632,16 +2635,20 @@ function frame() {
 
   // One dot per beat of the bar: the current one flashes on the beat, then fades out quickly; the downbeat (white) also swells.
   const beat = Math.floor(beats);
-  const cur = beatDots[((beat % 4) + 4) % 4];
+  const bi = ((beat % 4) + 4) % 4;
+  const cur = beatDots[bi];
   if (beat !== lastBeat) {
     lastBeat = beat;
-    for (const d of beatDots) if (d !== cur) { d.style.opacity = ''; d.style.transform = ''; }
+    for (const d of [...beatDots, ...foldDots]) d.style.opacity = d.style.transform = '';
   }
   // Full brightness for the first 60 ms (so the hit reads as instant), then a quick fade, the same at every tempo.
   const ms = (beats - beat) * 60000 / state.tempo.bpm;
   const env = ms < 60 ? 1 : Math.exp(-(ms - 60) / 110);
   cur.style.opacity = (0.2 + 0.8 * env).toFixed(2);
   if (cur === beatDots[0]) cur.style.transform = `scale(${(1 + 0.6 * env).toFixed(2)})`;
+  const fcur = foldDots[bi];
+  if (fcur && fcur.offsetParent) { fcur.style.opacity = cur.style.opacity; fcur.style.transform = cur.style.transform; }
+  if (frameCount % 6 === 0) updateFoldSummaries();
   updateMeters(levels);
   requestAnimationFrame(frame);
 }
@@ -2661,3 +2668,59 @@ cleanupFiles(state).catch(() => {}); // drop stored videos nothing refers to any
 broadcastState();
 broadcastView();
 requestAnimationFrame(frame);
+
+// Foldable panels: clicking a header (not a control in it) folds the panel down to its header.
+// Remembered per browser. Clicking a control that acts on a folded panel opens it again.
+const FOLD_KEY = 'projection-mapper/folded-panels';
+const FOLDABLE = ['scenes', 'slideshow-panel', 'tempo-panel', 'output-panel'];
+let foldedPanels;
+try { foldedPanels = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch { foldedPanels = new Set(); }
+function setFolded(section, folded) {
+  const name = FOLDABLE.find((c) => section.classList.contains(c));
+  section.classList.toggle('folded', folded);
+  section.querySelector(':scope > h2').title = folded ? 'Click to open' : 'Click to fold away';
+  if (folded) foldedPanels.add(name); else foldedPanels.delete(name);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...foldedPanels])); } catch { /* not remembered */ }
+}
+for (const name of FOLDABLE) {
+  const section = document.querySelector(`section.${name}`);
+  section.classList.add('foldable');
+  setFolded(section, foldedPanels.has(name));
+  section.querySelector(':scope > h2').addEventListener('click', (e) => {
+    if (e.target.closest('button, input, select, label, a')) return;
+    setFolded(section, !section.classList.contains('folded'));
+  });
+}
+
+// What a folded panel still shows in its header, so nothing important is hidden.
+const foldSummary = {};
+for (const name of FOLDABLE) {
+  const h2 = document.querySelector(`section.${name} > h2`);
+  foldSummary[name] = el('span', { class: 'fold-summary' });
+  h2.insertBefore(foldSummary[name], h2.querySelector(':scope > button')); // before + Scene
+}
+{
+  const dots = $('#beat-dots').cloneNode(true);
+  dots.removeAttribute('id');
+  foldDots.push(...dots.querySelectorAll('i'));
+  foldSummary['tempo-panel'].before(dots);
+  dots.classList.add('fold-dots');
+}
+function setSummary(name, text, cls = '') {
+  const s = foldSummary[name];
+  if (s.textContent !== text) s.textContent = text;
+  if (s.dataset.cls !== cls) { s.dataset.cls = cls; s.className = `fold-summary ${cls}`.trim(); }
+}
+function updateFoldSummaries() {
+  if (!foldedPanels.size) return;
+  const sc = activeScene();
+  setSummary('scenes', sc ? sc.name + (activeSceneDirty ? ' (changed)' : '') : '');
+  // Seconds padded with figure spaces to the longest value of this show, so the right-aligned text doesn't jiggle.
+  const secs = slideshow ? String(Math.max(0, Math.ceil((slideshow.due - now()) / 1000))) : '';
+  const width = String(Math.ceil(state.slideTime + (state.sceneFade ?? 1))).length;
+  setSummary('slideshow-panel', slideshow ? `▶ Next in ${secs.padStart(width, '\u2007')} s` : '', slideshow ? 'ok' : '');
+  setSummary('tempo-panel', `${state.tempo.bpm.toFixed(1)} BPM${autoTempo ? (auto.locked ? ' · Auto' : ' · Auto (listening)') : ''}`);
+  const out = !outputConnected ? 'Preview only' : outputFullscreen ? `${outputSize.w}×${outputSize.h}` : 'Not fullscreen';
+  const flags = [view.blackout && 'Blackout', view.testPattern && 'Test Pattern', view.calib && 'Calibration'].filter(Boolean);
+  setSummary('output-panel', [out, ...flags].join(' · '), outputConnected && !outputFullscreen ? 'warn' : ''); // only a lost fullscreen stands out
+}
