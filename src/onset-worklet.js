@@ -10,7 +10,7 @@ class OnsetProcessor extends AudioWorkletProcessor {
     this.aMid = 1 - Math.exp((-2 * Math.PI * 2000) / sampleRate); // ~2 kHz, the highs are above it
     this.low = 0; this.mid = 0;
     this.eLow = 0; this.eHigh = 0; this.n = 0;
-    this.prevLow = 0; this.prevHigh = 0;
+    this.prevLow = 0; this.prevHigh = 0; this.prevELow = 0;
   }
 
   process(inputs) {
@@ -32,9 +32,14 @@ class OnsetProcessor extends AudioWorkletProcessor {
         // The highs weigh double: in dense music (house, trance) the bass rolls on and between the
         // beats, while the clicks of kick, snare and hats mark the beat much more clearly.
         const onset = Math.max(0, L - this.prevLow) + 2 * Math.max(0, H - this.prevHigh);
+        // The bass jump on a linear scale: there a kick twice as loud as the off-beat bass counts
+        // four times as much (on the log scale above they'd be nearly equal).
+        const eL = this.eLow / HOP, lo = Math.max(0, eL - this.prevELow);
+        this.prevELow = eL;
         this.prevLow = L; this.prevHigh = H;
         // Time (in context seconds) at the end of this hop
-        this.port.postMessage({ o: onset, t: currentTime + (i + 1) / sampleRate, level: L });
+        // lo: the bass part alone, used to tell the beat (kick) from the off-beat (hats, rolling bass).
+        this.port.postMessage({ o: onset, lo, t: currentTime + (i + 1) / sampleRate, level: L });
         this.eLow = 0; this.eHigh = 0; this.n = 0;
       }
     }

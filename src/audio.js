@@ -47,7 +47,7 @@ export class AudioInput {
       node.port.onmessage = (e) => {
         // Context time → wall-clock time (same clock as the beat clock)
         const wall = performance.timeOrigin + performance.now() - (this.ctx.currentTime - e.data.t) * 1000;
-        onOnset?.(e.data.o, wall, hopMs, e.data.level);
+        onOnset?.(e.data.o, wall, hopMs, e.data.level, e.data.lo ?? 0);
       };
       src.connect(node);
       const mute = this.ctx.createGain(); // keeps the worklet running without making sound

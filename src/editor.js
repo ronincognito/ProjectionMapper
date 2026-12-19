@@ -1900,10 +1900,10 @@ async function startAudio() {
   try { deviceId = localStorage.getItem(AUDIO_INPUT_KEY) || ''; } catch { /* default */ }
   beatTracker.reset();
   try {
-    await mic.start(deviceId, (o, t, hopMs, level) => beatTracker.push(o, t, hopMs, level));
+    await mic.start(deviceId, (o, t, hopMs, level, lo) => beatTracker.push(o, t, hopMs, level, lo));
   } catch (err) {
     if (deviceId && err.name === 'OverconstrainedError') { // the chosen device is gone: use the default
-      await mic.start('', (o, t, hopMs, level) => beatTracker.push(o, t, hopMs, level));
+      await mic.start('', (o, t, hopMs, level, lo) => beatTracker.push(o, t, hopMs, level, lo));
     } else throw err;
   }
 }
@@ -1959,9 +1959,10 @@ const MIN_CONTRAST = 7;
 const LOCK_TICKS = 6; // × 0.5 s
 const auto = { locked: false, candidate: null, count: 0, phaseMiss: 0, since: 0, offset: 0, presses: [] };
 // Timing offset (ms) on top of the detected beat: where the beat is heard can differ a little from
-// where it is detected (kick shape, hi-hats ahead of or behind the kick). Set by pressing R on the
-// one; the presses of one series (less than 8 s apart) are averaged, a new series starts over.
-// Cleared when Auto Tempo locks onto a new tempo (next song) or is turned off.
+// where it is detected (kick shape, the mix), and the projector may show the image late (AirPlay).
+// Set by pressing R on the one; the presses of one series (less than 8 s apart) are averaged, a new
+// series starts over. Kept across songs (the projector delay is the same for every song), so R only
+// fine-tunes; cleared when Auto Tempo is turned off.
 const OFFSET_SERIES_GAP = 8000;
 const fmtOffset = () => `${auto.offset >= 0 ? '+' : '−'}${Math.abs(Math.round(auto.offset))} ms`;
 
@@ -2053,7 +2054,7 @@ setInterval(() => {
     bpm = cur + (est.bpm - cur) * 0.3; snap = 0.5; // follow
   } else if (auto.count >= LOCK_TICKS) {
     bpm = est.bpm; snap = 1; auto.locked = true; auto.phaseMiss = 0; // (new) fix
-    auto.offset = 0; auto.presses = []; // a new tempo is usually a new song
+    auto.presses = []; // a new tempo is usually a new song: R starts a new series (the offset is kept)
   } else { waiting(); return; }
   const tempo = retime(state.tempo, bpm);
   const b = beatsAt(tempo, est.beatTime + auto.offset); // the beat as heard: detected + offset
@@ -2067,7 +2068,7 @@ setInterval(() => {
   change((s) => { s.tempo = tempo; }, { history: false, rebuild: false });
   if (document.activeElement !== $('#bpm')) $('#bpm').value = bpm.toFixed(1);
   const off = auto.offset ? ` · ${fmtOffset()}` : '';
-  setAutoStatus(`Locked${off}`, `Following the beat of the audio input${off ? `, shifted ${fmtOffset()} (set with R)` : ''}. Press R on the one to set the downbeat; this also fine-tunes the timing for this song. ${detail}`);
+  setAutoStatus(`Locked${off}`, `Following the beat of the audio input${off ? `, shifted ${fmtOffset()} (set with R)` : ''}. Press R on the one to set the downbeat; this also fine-tunes the timing, which is kept for the next songs. ${detail}`);
 }, 500);
 
 window.addEventListener('keydown', (e) => {

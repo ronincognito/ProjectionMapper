@@ -209,12 +209,12 @@ Click **Levels** to show or hide the meters for **Bass**, **Mid** and **Highs**.
 Turn on **Auto Tempo** (below the BPM) to have the tempo follow the music:
 - It listens for a few seconds and only changes the tempo once it has found a **clear, steady beat** (status **Locked**, in green).
 
-  ![The Tempo & Audio panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Press R on the one to set the downbeat; this also fine-tunes the timing for this song. Detected 124.0 BPM · clarity 7.3 / 12.2 (needs 4 / 7)". Below it the audio input switched on, and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
+  ![The Tempo & Audio panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Press R on the one to set the downbeat; this also fine-tunes the timing, which is kept for the next songs. Detected 124.0 BPM · clarity 7.3 / 12.2 (needs 4 / 7)". Below it the audio input switched on, and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
 
 - While the beat is unclear (an intro, a break, a fade-out) it keeps the current tempo (**Holding**, or **No Clear Beat** if it never locked). Hover over the status for details.
 - A new song's tempo is picked up a few seconds after it starts.
 - It finds the beat, but not which beat is "the one". Press **R** once on the one; Auto Tempo keeps it from then on.
-- If the beat looks slightly early or late for a song, press **R** on the one a few times: Auto Tempo keeps the average difference as a timing offset for that song (shown as e.g. *Locked · +25 ms*). It's cleared when the next song locks at a different tempo, or when you turn Auto Tempo off.
+- If the beat looks slightly early or late, press **R** on the one a few times: Auto Tempo keeps the average difference as a timing offset (shown as e.g. *Locked · −60 ms*). It's kept for the next songs, since part of it is usually the projector's delay (AirPlay shows the image a little late), so R only needs a small touch-up per song. Turning Auto Tempo off clears it.
 - Typing a BPM or tapping turns Auto Tempo off, so you can always take over by hand.
 - Very fast music (above about 150 BPM, such as drum & bass) may be followed at half tempo.
 
