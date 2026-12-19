@@ -9,7 +9,7 @@ import { now, beatsAt, retime } from './clock.js';
 import { AudioInput, AUDIO_BANDS } from './audio.js';
 import { BeatTracker } from './beat.js';
 import { channel } from './sync.js';
-import { MediaManager, putFile, getFile, cleanupFiles, listCameras, requestCameraAccess } from './media.js';
+import { MediaManager, putFile, getFile, cleanupFiles, listCameras, requestCameraAccess, listMediaFolder, VIDEO_EXT, IMAGE_EXT } from './media.js';
 import {
   defaultProject, normalizeProject, loadProject, saveProject,
   makeGroup, makeShape, quadAt, newId, SPEEDS, LOOK_KEYS, PHOTO_DEFAULTS,
@@ -1461,9 +1461,71 @@ $('#video-file').addEventListener('change', async (e) => {
   change(() => { g.media = { type: 'file', id, name: file.name }; });
 });
 
+// Photo effect: an image file per group, stored like video files (IndexedDB, also read by the output window).
+let imageTargetGroupId = null;
+$('#image-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  const g = state.groups.find((x) => x.id === imageTargetGroupId);
+  if (!file || !g) return;
+  const id = newId('m');
+  try {
+    await putFile(id, file);
+  } catch (err) {
+    alert(`Could not store the image: ${err.message}`);
+    return;
+  }
+  change(() => { g.image = { type: 'file', id, name: file.name }; });
+});
+
+// The media/ folder: its files are offered in the Source / Image menus (no file dialog needed).
+// The list is re-read when a video or photo group is shown, and when the window gets focus.
+let mediaFolder = [];
+let mediaFolderRead = 0;
+async function refreshMediaFolder(force = false) {
+  if (!force && performance.now() - mediaFolderRead < 2000) return;
+  mediaFolderRead = performance.now();
+  const list = await listMediaFolder();
+  if (list.join('\n') === mediaFolder.join('\n')) return;
+  mediaFolder = list;
+  const g = selGroup();
+  if (g && (g.effect === 'video' || g.effect === 'photo') && !renaming) renderGroupEditor();
+}
+window.addEventListener('focus', () => refreshMediaFolder(true));
+refreshMediaFolder(true);
+
+/** Menu options for the media folder's files of one kind; the current one is selected (or shown as missing). */
+function folderOptions(m, ext) {
+  const files = mediaFolder.filter((n) => ext.test(n));
+  const cur = m?.type === 'folder' ? m.name : null;
+  const opts = files.map((n) => el('option', { value: `dir:${n}`, selected: n === cur }, n));
+  if (cur && !files.includes(cur)) opts.push(el('option', { value: 'current', selected: true }, `${cur} (Not Found)`));
+  return opts.length ? [el('optgroup', { label: 'Media Folder' }, ...opts)] : [];
+}
+
+function imageSelect(g) {
+  const m = g.image;
+  const sel = el('select', {}, [
+    el('option', { value: 'none', selected: !m }, '— None —'),
+    ...folderOptions(m, IMAGE_EXT),
+    m?.type === 'file' ? el('option', { value: 'current', selected: true }, `🖼 ${m.name}`) : null,
+    el('option', { value: 'pick-file' }, 'Choose Image File…'),
+  ].filter(Boolean));
+  sel.addEventListener('change', () => {
+    if (sel.value === 'none') change(() => { g.image = null; });
+    else if (sel.value.startsWith('dir:')) change(() => { g.image = { type: 'folder', name: sel.value.slice(4) }; });
+    else if (sel.value === 'pick-file') {
+      imageTargetGroupId = g.id;
+      $('#image-file').click();
+      renderGroupEditor(); // reset the select; the file input handler applies the choice
+    }
+  });
+  return sel;
+}
+
 function sourceSelect(g) {
   const m = g.media;
-  const opts = [el('option', { value: 'none', selected: !m }, '— None —')];
+  const opts = [el('option', { value: 'none', selected: !m }, '— None —'), ...folderOptions(m, VIDEO_EXT)];
   if (m?.type === 'file') opts.push(el('option', { value: 'current', selected: true }, `📁 ${m.name}`));
   const camIds = new Set();
   cameras.forEach((c, i) => {
@@ -1481,6 +1543,7 @@ function sourceSelect(g) {
   sel.addEventListener('change', async () => {
     const v = sel.value;
     if (v === 'none') change(() => { g.media = null; });
+    else if (v.startsWith('dir:')) change(() => { g.media = { type: 'folder', name: v.slice(4) }; });
     else if (v === 'pick-file') {
       videoTargetGroupId = g.id;
       $('#video-file').click();
@@ -1500,8 +1563,8 @@ function sourceSelect(g) {
 function updateMediaStatus() {
   const node = document.getElementById('media-status');
   const g = selGroup();
-  if (!node || !g || g.effect !== 'video') return;
-  const text = media.status(g.media);
+  if (!node || !g || (g.effect !== 'video' && g.effect !== 'photo')) return;
+  const text = media.groupStatus(g);
   if (node.textContent !== text) {
     node.textContent = text;
     node.classList.toggle('error', text.startsWith('Error'));
@@ -1522,7 +1585,8 @@ function renderGroupEditor() {
     return;
   }
   const effect = EFFECTS.find((e) => e.id === g.effect);
-  const isVideo = g.effect === 'video';
+  const isPhoto = g.effect === 'photo';
+  const isVideo = g.effect === 'video' || isPhoto; // photo has the same settings, with an image as its source
   // Settings the effect doesn't use stay in place (stable layout) but are dimmed and disabled.
   // Controls the current effect doesn't use are left out (their values are kept for when you switch back).
   const usedBy = (key, node) => (!effect?.uses || effect.uses.includes(key) ? node : null);
@@ -1573,11 +1637,16 @@ function renderGroupEditor() {
 
   const specific = isVideo
     ? [
-      hinted(field('Source', sourceSelect(g)), 'Where the video comes from: a video file, or a camera or capture device.'),
-      el('div', { class: 'muted small media-status', id: 'media-status' }, media.status(g.media)),
-      hinted(field('Fit', mkSelect('fit', FITS)), 'How the video fills the shape: crop it to fill, fit it with black bars, or stretch it.'),
-      hinted(field('Mapping', mkSelect('span', SPANS)), 'Each Shape: the video plays in every shape, following its perspective. Across Group: one video spread over all shapes of the group.'),
-      hinted(field('Beat Effect', videoFxSel), 'An effect on the beat on top of the video: Pulse flashes and fades, Strobe switches on and off.'),
+      (refreshMediaFolder(), null), // keep the media folder list current while a video / photo group is shown
+      isPhoto
+        ? hinted(field('Image', imageSelect(g)), 'The image to show: a file from the media folder (the app\'s media/ folder), or another JPEG, PNG or other image file. Very large photos are scaled down to 4096 pixels on the longest side.')
+        : hinted(field('Source', sourceSelect(g)), 'Where the video comes from: a file from the media folder (the app\'s media/ folder), another video file, or a camera or capture device.'),
+      el('div', { class: 'muted small media-status', id: 'media-status' }, media.groupStatus(g)),
+      hinted(field('Fit', mkSelect('fit', FITS)), `How the ${isPhoto ? 'image' : 'video'} fills the shape: crop it to fill, fit it with black bars, or stretch it.`),
+      hinted(field('Mapping', mkSelect('span', SPANS)), isPhoto
+        ? 'Each Shape: the image in every shape, following its perspective. Across Group: one image spread over all shapes of the group.'
+        : 'Each Shape: the video plays in every shape, following its perspective. Across Group: one video spread over all shapes of the group.'),
+      hinted(field('Beat Effect', videoFxSel), `An effect on the beat on top of the ${isPhoto ? 'image' : 'video'}: Pulse flashes and fades, Strobe switches on and off.`),
       ...(g.videoFx && g.videoFx !== 'none' ? [
         hinted(field('Speed', liveField(el('select', {}, SPEEDS.map((sp) => el('option', { value: sp, selected: sp === g.speed }, `${sp}×`))), (i) => { g.speed = +i.value; })), 'How often the beat effect fires: 1× on every beat, 2× twice per beat, 0.5× every other beat.'),
         pair(mkPct('fxDepth', 'Depth', 'How strongly the beat effect darkens the video between beats.')),

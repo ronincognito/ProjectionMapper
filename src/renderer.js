@@ -170,7 +170,7 @@ export class Renderer {
   }
 
   /** Upload the current video frame (once per render) and bind it to unit 0. */
-  bindVideo(video) {
+  bindVideo(video, still = false) {
     const { gl } = this;
     let t = this.textures.get(video);
     if (!t) {
@@ -186,7 +186,9 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, t.tex);
     if (t.frame !== this.frameNo) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      // A video gets its new frame once per render; a photo is uploaded only once.
+      if (!still || !t.uploaded) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      t.uploaded = true;
       t.frame = this.frameNo;
     }
   }
@@ -322,7 +324,7 @@ export class Renderer {
     const groupBox = new Map();
     for (const s of frontToBack) {
       const g = groups.get(s.group);
-      if (g.effect !== 'video' || g.span !== 'group') continue;
+      if ((g.effect !== 'video' && g.effect !== 'photo') || g.span !== 'group') continue;
       const b = bbox(s.verts);
       const cur = groupBox.get(g.id);
       groupBox.set(g.id, cur ? {
@@ -359,14 +361,15 @@ export class Renderer {
         gl.uniformMatrix3fv(u.uInvH, true, shapeInvH(s.verts));
       }
 
-      const video = g.effect === 'video' && media ? media.video(g.media) : null;
+      const src = media ? media.source(g) : null; // video or photo
+      const video = src?.el;
       gl.uniform1i(u.uHasTex, video ? 1 : 0);
       gl.uniform1i(u.uVideoFx, VIDEO_FX_INDEX[g.videoFx] ?? 0);
       gl.uniform1f(u.uFxDepth, g.fxDepth ?? 1);
       if (video) {
-        this.bindVideo(video);
+        this.bindVideo(video, src.still);
         const target = gb ? ((gb.maxX - gb.minX) * rw) / Math.max((gb.maxY - gb.minY) * rh, 1e-6) : pixelAspect(s.verts, rw, rh);
-        gl.uniform1f(u.uAspect, target / (video.videoWidth / video.videoHeight));
+        gl.uniform1f(u.uAspect, target / (src.w / src.h));
         gl.uniform1i(u.uFit, FIT_INDEX[g.fit] ?? 1);
       }
       gl.uniform1f(u.uPerim, perim);

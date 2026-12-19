@@ -151,7 +151,7 @@ Effects belong to **groups**, not to single shapes: every shape in a group shows
 1. In the **Layers** panel, click **+ Group** to make a group. It appears above the selected group, or at the top. To rename a group or shape, double-click its name (or select it and press Enter), type the new name and press Enter; Esc cancels.
 2. Drag shapes into groups: for example *Walls*, *Door and Windows*, *Art*.
 3. Select a group (or one of its shapes) to edit it in the **Properties** panel (top right):
-   - **Effect → Style:** Solid, Gradient, Pulse, Strobe, Scan Line, Outline, Outline Glow, Edge Tracer, Rainbow, Stripes, Rings, Alternate A/B, Chase or Video. The line under the menu explains each one.
+   - **Effect → Style:** Solid, Gradient, Pulse, Strobe, Scan Line, Outline, Outline Glow, Edge Tracer, Rainbow, Stripes, Rings, Alternate A/B, Chase, Video or Photo. The line under the menu explains each one.
    - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them. For Edge Tracer, **Direction** sets which way the light runs around each shape on the wall: clockwise or counterclockwise, however the shape was drawn.
    - **Mix:** **Brightness** sets how bright the group is. **Blend** sets how it combines with the groups below it (Add for overlapping light, Multiply as a colour filter), and **Opacity** how much of them shows through.
    - **Audio:** see section 12.
@@ -164,6 +164,10 @@ Effects belong to **groups**, not to single shapes: every shape in a group shows
 Number fields work like a slider: **drag the label** to change the value (⇧ for fine steps), **click the value** to type one, or use the **▾** for common values.
 
 **Video:** choose the *Video* style, then a video file or a camera. Cameras include capture cards, iPhone Continuity Camera and virtual cameras such as OBS, which can bring in any app or screen. *Mapping* chooses between one video per shape (following its perspective) and one video spread across the whole group.
+
+**Photo:** choose the *Photo* style, then an image (JPEG, PNG and other image formats). It has the same *Fit*, *Mapping* and *Beat Effect* settings as video. Very large photos are scaled down to 4096 pixels on the longest side, which is still more than a projector shows.
+
+**The media folder.** Keep your videos and photos in the `media` folder inside the app's folder. They are listed under *Media Folder* in the Source and Image menus, so you pick them without a file dialog (which can make the projector drop out of fullscreen). Files you choose with *Choose … File…* from elsewhere are stored in the browser. When a project is imported on another computer or in another browser, those files are missing there: the app then looks for a file with the same name in the `media` folder and uses it. Only files directly in `media` are listed, not those in subfolders.
 
 ## 10. Create scenes
 

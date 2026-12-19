@@ -31,6 +31,7 @@ export const EFFECTS = [
   { id: 'alternate', code: 10, name: 'Alternate A/B', desc: 'Switch between A and B every beat.', uses: ['A', 'B', 'speed'] },
   { id: 'chase', code: 11, name: 'Chase', desc: 'Shapes in the group light up in A one after another, fading to B; the others show B (set B to black for dark gaps).', uses: ['A', 'B', 'speed'] },
   { id: 'video', code: 12, name: 'Video', desc: 'A video file or live camera / capture input.', uses: [] },
+  { id: 'photo', code: 12, name: 'Photo', desc: 'A still image (JPEG, PNG, …), with the same fit, mapping and beat effects as video.', uses: [] }, // drawn like video
 ];
 
 export const VERT = `#version 300 es

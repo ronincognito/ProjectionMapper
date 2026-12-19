@@ -1,7 +1,12 @@
-// Video sources for groups, shared by the editor and the output window.
+// Video and photo sources for groups, shared by the editor and the output window.
 //
 //   group.media = { type: 'file',   id, name }        → video file stored in IndexedDB
 //               | { type: 'camera', deviceId, label } → live camera / capture device
+//   group.image = { type: 'file',   id, name }        → image file stored in IndexedDB (Photo effect)
+//   either one  = { type: 'folder', name }            → file in the app's media/ folder, read from the local server
+//
+// A stored file that is missing in this browser (e.g. after importing a project) is looked up by its
+// name in the media/ folder, so it doesn't have to be chosen again.
 //
 // Both windows run their own MediaManager. Video files live in IndexedDB
 // (same origin, so the output window can read what the editor stored, and
@@ -44,10 +49,42 @@ export const listFileIds = () => tx('readonly', (s) => s.getAllKeys());
 export async function cleanupFiles(project) {
   const used = new Set();
   const note = (m) => { if (m?.type === 'file') used.add(m.id); };
-  project.groups.forEach((g) => note(g.media));
+  project.groups.forEach((g) => { note(g.media); note(g.image); });
   if (project.refPhoto?.id) used.add(project.refPhoto.id);
-  project.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach((l) => note(l.media)));
+  project.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach((l) => { note(l.media); note(l.image); }));
   for (const id of await listFileIds()) if (!used.has(id)) await deleteFile(id);
+}
+
+// ---- The media/ folder next to index.html (served by the local server; one flat list of files)
+export const MEDIA_DIR = 'media/';
+export const VIDEO_EXT = /\.(mp4|m4v|mov|webm|ogv|mkv)$/i;
+export const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
+export const folderUrl = (name) => MEDIA_DIR + encodeURIComponent(name);
+
+/** File names in the media/ folder (read from the server's folder listing), or [] if there is none. */
+export async function listMediaFolder() {
+  try {
+    const r = await fetch(MEDIA_DIR, { cache: 'no-store' });
+    if (!r.ok) return [];
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    return [...doc.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))
+      .filter((h) => !h.includes('/') && !h.startsWith('.') && !h.startsWith('?')) // files only, no subfolders
+      .map((h) => decodeURIComponent(h))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  } catch { return []; }
+}
+
+/** A stored file's contents, else the file with the same name from the media/ folder. */
+async function fileOrFolder(m, kind) {
+  if (m.type === 'file') {
+    const blob = await getFile(m.id);
+    if (blob) return { blob };
+  }
+  const r = await fetch(folderUrl(m.name), { method: 'HEAD' }).catch(() => null);
+  if (r?.ok) return { url: folderUrl(m.name), folder: true };
+  throw new Error(m.type === 'folder'
+    ? `“${m.name}” is no longer in the media folder`
+    : `${kind} file not found in this browser or in the media folder — choose it again`);
 }
 
 export async function listCameras() {
@@ -61,7 +98,12 @@ export async function requestCameraAccess() {
   s.getTracks().forEach((t) => t.stop());
 }
 
-const mediaKey = (m) => (!m ? null : m.type === 'file' ? `file:${m.id}` : m.type === 'camera' ? `cam:${m.deviceId}` : null);
+const mediaKey = (m) => (!m ? null : m.type === 'file' ? `file:${m.id}` : m.type === 'camera' ? `cam:${m.deviceId}`
+  : m.type === 'folder' ? `dir:${m.name}` : null);
+const imageKey = (m) => (m?.type === 'file' || m?.type === 'folder' ? `img:${mediaKey(m)}` : null);
+const MAX_IMAGE = 4096; // longest side of a photo texture: plenty for a projector, and light on the GPU
+/** What a group shows from the media manager: its video, or its image for the Photo effect. */
+const sourceOf = (g) => (g.effect === 'video' ? [mediaKey(g.media), g.media] : g.effect === 'photo' ? [imageKey(g.image), g.image] : [null]);
 
 export class MediaManager {
   constructor() {
@@ -81,11 +123,30 @@ export class MediaManager {
     const fading = f && now() < f.start + f.dur;
     const looks = [...project.groups, ...(fading ? Object.values(f.from?.groups || {}) : [])];
     for (const g of looks) {
-      const k = g.effect === 'video' ? mediaKey(g.media) : null;
-      if (k) needed.set(k, g.media);
+      const [k, m] = sourceOf(g);
+      if (k) needed.set(k, m);
     }
     for (const [k, m] of needed) if (!this.entries.has(k)) this.open(k, m);
     for (const k of [...this.entries.keys()]) if (!needed.has(k)) this.close(k);
+  }
+
+  /** What to draw for a video or photo group: { el, w, h, still } once it is ready, else null. */
+  source(g) {
+    const [k] = sourceOf(g);
+    const e = k && this.entries.get(k);
+    if (!e) return null;
+    if (e.image) return { el: e.image, w: e.image.width, h: e.image.height, still: true };
+    if (!e.video) return null; // photo still loading (or failed)
+    return e.video.readyState >= 2 && e.video.videoWidth ? { el: e.video, w: e.video.videoWidth, h: e.video.videoHeight, still: false } : null;
+  }
+
+  /** Status line for the Properties panel of a video or photo group. */
+  groupStatus(g) {
+    if (g.effect !== 'photo') return this.status(g.media);
+    if (!g.image) return 'No image selected';
+    const e = this.entries.get(imageKey(g.image));
+    if (!e) return '';
+    return e.image ? `Loaded · ${e.size}${e.folder && g.image.type === 'file' ? ' · from the media folder' : ''}` : e.status;
   }
 
   /** The playing <video> for a media descriptor, or null if not ready. */
@@ -98,11 +159,12 @@ export class MediaManager {
     if (!media) return 'No source selected';
     const e = this.entries.get(mediaKey(media));
     if (!e) return '';
-    if (e.status === 'playing' && e.video.videoWidth) return `Playing · ${e.video.videoWidth}×${e.video.videoHeight}`;
+    if (e.status === 'playing' && e.video.videoWidth) return `Playing · ${e.video.videoWidth}×${e.video.videoHeight}${e.folder && media.type === 'file' ? ' · from the media folder' : ''}`;
     return e.status;
   }
 
   async open(key, m) {
+    if (key.startsWith('img:')) { this.openImage(key, m); return; }
     const video = document.createElement('video');
     video.muted = true;
     video.loop = true;
@@ -112,11 +174,11 @@ export class MediaManager {
     const entry = { video, status: 'Loading…' };
     this.entries.set(key, entry);
     try {
-      if (m.type === 'file') {
-        const blob = await getFile(m.id);
-        if (!blob) throw new Error('video file not found in this browser — choose it again');
-        entry.url = URL.createObjectURL(blob);
-        video.src = entry.url;
+      if (m.type === 'file' || m.type === 'folder') {
+        const f = await fileOrFolder(m, 'video');
+        entry.folder = !!f.folder;
+        if (f.blob) { entry.url = URL.createObjectURL(f.blob); video.src = entry.url; }
+        else video.src = f.url; // played straight from the media folder (no copy in the browser)
       } else {
         entry.stream = await navigator.mediaDevices.getUserMedia({
           video: { deviceId: { exact: m.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -133,6 +195,30 @@ export class MediaManager {
     this.onchange?.();
   }
 
+  async openImage(key, m) {
+    const entry = { status: 'Loading…', image: null };
+    this.entries.set(key, entry);
+    try {
+      const f = await fileOrFolder(m, 'image');
+      entry.folder = !!f.folder;
+      const blob = f.blob ?? await (await fetch(f.url)).blob();
+      let bmp = await createImageBitmap(blob); // turned upright from the photo's EXIF orientation
+      entry.size = `${bmp.width}×${bmp.height}`;
+      const scale = MAX_IMAGE / Math.max(bmp.width, bmp.height);
+      if (scale < 1) {
+        const small = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * scale), resizeHeight: Math.round(bmp.height * scale), resizeQuality: 'high' });
+        bmp.close();
+        bmp = small;
+      }
+      if (this.entries.get(key) !== entry) { bmp.close(); return; } // closed while loading
+      entry.image = bmp;
+      entry.status = 'loaded';
+    } catch (err) {
+      entry.status = `Error: ${err.message}`;
+    }
+    this.onchange?.();
+  }
+
   close(key) {
     const e = this.entries.get(key);
     if (!e) return;
@@ -141,6 +227,7 @@ export class MediaManager {
   }
 
   dispose(e) {
+    if (!e.video) { e.image?.close(); return; } // photo
     e.video.pause();
     e.stream?.getTracks().forEach((t) => t.stop());
     if (e.url) URL.revokeObjectURL(e.url);
