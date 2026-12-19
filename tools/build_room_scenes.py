@@ -9,7 +9,8 @@ The original groups are looked up by id (G below), so it only works with that la
 Media is referenced by file name in the app's media/ folder.
 
 Rules (from testing on the projector), checked at the end of the scene list:
-- video/photo only on Wall wide, Wall medium, Door inside, Door inside center (or the wide+medium pair);
+- video/photo only on Wall wide, Wall medium, Door inside, Door inside center (or the wide+medium pair),
+  except fire.mp4 on the Wallswitch area: now and then the switch is on fire;
 - no beat/audio effects, tints or reduced opacity on media (it makes them dull);
 - at most 3 different videos per scene (more drops the frame rate).
 """
@@ -72,12 +73,36 @@ ORIGINAL_LOOK = {g['id']: {k: copy.deepcopy(g.get(k, DEFAULTS[k])) for k in LOOK
 
 def folder(name): return {'type': 'folder', 'name': name}
 
+UNUSED = {'CL'}  # General ceiling area: doesn't work well on the real ceiling, hidden in every scene
+
+def halo(look):
+    """Ceiling light halos are rough polygons: only Rings or Edge Tracer look good on them.
+    Beat effects become Rings (same colour and speed); steady ones become a slow Edge Tracer."""
+    if look['effect'] in ('rings', 'tracer'):
+        return look
+    keep = {k: look[k] for k in ('audio', 'audioBand') if k in look}
+    a = look.get('colorA', WH)
+    if look['effect'] in ('pulse', 'strobe', 'alternate', 'chase'):
+        return dict(effect='rings', colorA=a, colorB=BK, speed=look.get('speed', 1), **keep)
+    return dict(effect='tracer', colorA=a, colorB=look.get('colorB', BK) if look['effect'] == 'alternate' else BK,
+                border=5, speed=0.5, tail=0.5, **keep)
+
+# Now and then the wall switch is on fire (Ron's idea): the fire video on the Wallswitch area.
+# Mostly in scenes that already show fire.mp4 (same file = no extra decoder), plus a few surprises.
+BURNING = {'Accent Chase', 'Bass Room', 'Fireplace', 'Wall of Fire', 'Blackout Door', 'Scanner', 'Party Strobe'}
+
 def scene(name, looks):
     """looks: {groupKey: {..settings..}}; groups not mentioned are hidden."""
+    if name in BURNING:
+        # Lighten: the clip's black background disappears, only the flames show over what's underneath.
+        looks = dict(looks, SW=dict(effect='video', media=folder('fire.mp4'), fit='cover', blend='lighten'))
+    if 'LH' in looks: looks = dict(looks, LH=halo(looks['LH']))
+    else:  # the ceiling would be dark (General ceiling area is unused): a slow tracer in the door frame's colour
+        looks = dict(looks, LH=halo(dict(effect='solid', colorA=looks.get('DF', {}).get('colorA', WH))))
     groups = {}
     for g in p['groups']:
         key = next(k for k, v in G.items() if v == g['id'])
-        if key in looks:
+        if key in looks and key not in UNUSED:
             groups[g['id']] = {k: copy.deepcopy(DEFAULTS[k]) for k in LOOK_KEYS}
             groups[g['id']].update(copy.deepcopy(looks[key]))
             groups[g['id']]['hidden'] = False
@@ -91,7 +116,7 @@ add = lambda name, looks: scenes.append(scene(name, looks))
 
 # 0. Ron's own look, kept as the first scene
 first = {'id': nid('sc'), 'name': 'Room Outline (original)',
-         'groups': {gid: dict(look, hidden=(look['hidden'] or gid in {G[k] for k in ('PAIR', 'ACC', 'NARROW')}))
+         'groups': {gid: dict(look, hidden=(look['hidden'] or gid in {G[k] for k in ('PAIR', 'ACC', 'NARROW', *UNUSED)}))
                     for gid, look in ORIGINAL_LOOK.items()},
          'shapes': {s['id']: {'hidden': bool(s.get('hidden'))} for s in p['shapes']}}
 scenes.append(first)
@@ -157,7 +182,7 @@ add('Stripes & Rings', {
     'LH': dict(effect='pulse', colorA=MG),
 })
 add('Alternate Pop', {
-    'W1': P('NY 2022.jpg'), 'W3': P('NY 2025.jpg'), 'DI': V('FQKZ2320.MP4'),
+    'W1': P('NY 2022.jpg'), 'W3': P('NY 2025.jpg'), 'DI': V('JJKG6166.MP4'),
     'W2': dict(effect='alternate', colorA='#ffd400', colorB=MG, speed=1),
     'W4': dict(effect='alternate', colorA=MG, colorB='#ffd400', speed=1),
     'WD': dict(effect='pulse', colorA='#4b0082', speed=1),
@@ -248,7 +273,7 @@ add('Clip Trio 1', {
     'CL': dict(effect='rainbow', speed=0.5, opacity=0.5),
 })
 add('Clip Trio 2', {
-    'W1': V('HDVG2621.MP4'), 'W3': V('IMG_1681.MP4'), 'DI': V('DXOE7886.MP4'),
+    'W1': V('YGPR9262.MP4'), 'W3': V('IMG_1681.MP4'), 'DI': V('DXOE7886.MP4'),
     'W2': dict(effect='alternate', colorA=CY, colorB=MG, speed=1),
     'W4': dict(effect='alternate', colorA=MG, colorB=CY, speed=1),
     'DF': dict(effect='tracer', colorA=MG, colorB=CY, border=5, speed=1),
@@ -302,14 +327,17 @@ for sc in scenes[1:]:
     vids = set()
     for gid, look in sc['groups'].items():
         if look['hidden'] or look['effect'] not in ('video', 'photo'): continue
-        assert gid in MEDIA_OK, (sc['name'], gid)
-        assert look['videoFx'] == 'none' and look['audioBand'] == 'off' and look['blend'] == 'normal' and look['opacity'] == 1, sc['name']
+        assert gid in MEDIA_OK or (gid == G['SW'] and look['media'] == folder('fire.mp4')), (sc['name'], gid)
+        assert look['videoFx'] == 'none' and look['audioBand'] == 'off' and look['opacity'] == 1, sc['name']
+        assert look['blend'] == ('lighten' if gid == G['SW'] else 'normal'), sc['name']
         if look['effect'] == 'video': vids.add(look['media']['name'])
     assert 1 <= len(vids) <= 3 or any(l['effect'] == 'photo' and not l['hidden'] for l in sc['groups'].values()), sc['name']
     assert len(vids) <= 3, (sc['name'], vids)
     # nothing in front of a media surface: DC is drawn over DI on purpose (picture in picture)
 
 p['scenes'] = scenes
+for g in p['groups']:
+    if g['id'] in {G[k] for k in UNUSED}: g['hidden'] = True  # also in the look right after Import
 p['activeScene'] = None
 p['slideTime'] = 16
 p['sceneFade'] = 1.5

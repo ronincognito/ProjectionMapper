@@ -1647,7 +1647,7 @@ function renderGroupEditor() {
     ? [
       (refreshMediaFolder(), null), // keep the media folder list current while a video / photo group is shown
       isPhoto
-        ? hinted(field('Image', imageSelect(g)), 'The image to show: a file from the media folder (the app\'s media/ folder), or another JPEG, PNG or other image file. Very large photos are scaled down to 4096 pixels on the longest side.')
+        ? hinted(field('Image', imageSelect(g)), 'The image to show: a file from the media folder (the app\'s media/ folder), or another JPEG, PNG or other image file. Large photos are scaled down to 2048 pixels on the longest side.')
         : hinted(field('Source', sourceSelect(g)), 'Where the video comes from: a file from the media folder (the app\'s media/ folder), another video file, or a camera or capture device.'),
       el('div', { class: 'muted small media-status', id: 'media-status' }, media.groupStatus(g)),
       hinted(field('Fit', mkSelect('fit', FITS)), `How the ${isPhoto ? 'image' : 'video'} fills the shape: crop it to fill, fit it with black bars, or stretch it.`),
@@ -2878,5 +2878,5 @@ function updateFoldSummaries() {
   setSummary('tempo-panel', `${state.tempo.bpm.toFixed(1)} BPM${autoTempo ? (auto.locked ? ' · Auto' : ' · Auto (listening)') : ''}`);
   const out = !outputConnected ? 'Preview only' : outputFullscreen ? `${outputSize.w}×${outputSize.h}` : 'Not fullscreen';
   const flags = [view.blackout && 'Blackout', view.testPattern && 'Test Pattern', view.calib && 'Calibration'].filter(Boolean);
-  setSummary('output-panel', [out, ...flags].join(' · '), outputConnected && !outputFullscreen ? 'warn' : ''); // only a lost fullscreen stands out
+  setSummary('output-panel', [out, ...flags].join(' · '), !outputConnected ? '' : outputFullscreen ? 'ok' : 'warn'); // green when on the projector, orange when fullscreen was lost
 }

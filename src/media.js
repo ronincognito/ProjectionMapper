@@ -101,13 +101,47 @@ export async function requestCameraAccess() {
 const mediaKey = (m) => (!m ? null : m.type === 'file' ? `file:${m.id}` : m.type === 'camera' ? `cam:${m.deviceId}`
   : m.type === 'folder' ? `dir:${m.name}` : null);
 const imageKey = (m) => (m?.type === 'file' || m?.type === 'folder' ? `img:${mediaKey(m)}` : null);
-const MAX_IMAGE = 4096; // longest side of a photo texture: plenty for a projector, and light on the GPU
+const MAX_IMAGE = 2048; // longest side of a photo texture: plenty for a 1080p projector; bigger makes scene changes stutter
+const PHOTO_CACHE = 8;  // recently closed photos kept decoded, so going back to a scene shows them at once
+
+// Photos are decoded and shrunk in a worker: on the main thread a large JPEG freezes the animation for up to half a second.
+let photoWorker = null, photoJobs = new Map(), photoJobId = 0;
+function decodePhoto(blob) {
+  if (!photoWorker) {
+    try {
+      photoWorker = new Worker(new URL('./photo-worker.js', import.meta.url));
+      photoWorker.onmessage = ({ data }) => {
+        const job = photoJobs.get(data.id);
+        photoJobs.delete(data.id);
+        if (data.error) job?.reject(new Error(data.error)); else job?.resolve(data);
+      };
+    } catch { photoWorker = false; } // no workers: decode here instead
+  }
+  if (!photoWorker) return decodeHere(blob);
+  const id = ++photoJobId;
+  return new Promise((resolve, reject) => {
+    photoJobs.set(id, { resolve, reject });
+    photoWorker.postMessage({ id, blob, max: MAX_IMAGE });
+  });
+}
+async function decodeHere(blob) {
+  let bmp = await createImageBitmap(blob);
+  const size = `${bmp.width}×${bmp.height}`;
+  const scale = MAX_IMAGE / Math.max(bmp.width, bmp.height);
+  if (scale < 1) {
+    const small = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * scale), resizeHeight: Math.round(bmp.height * scale), resizeQuality: 'high' });
+    bmp.close();
+    bmp = small;
+  }
+  return { image: bmp, size };
+}
 /** What a group shows from the media manager: its video, or its image for the Photo effect. */
 const sourceOf = (g) => (g.effect === 'video' ? [mediaKey(g.media), g.media] : g.effect === 'photo' ? [imageKey(g.image), g.image] : [null]);
 
 export class MediaManager {
   constructor() {
     this.entries = new Map(); // key → { video, stream, url, status }
+    this.photoCache = new Map(); // key → closed photo entry, oldest first (see PHOTO_CACHE)
     this.onchange = null;
     // Keep videos in the DOM (invisible) so the browser never throttles decoding.
     this.holder = document.createElement('div');
@@ -202,22 +236,18 @@ export class MediaManager {
   }
 
   async openImage(key, m) {
+    const cached = this.photoCache.get(key);
+    if (cached) { this.photoCache.delete(key); this.entries.set(key, cached); this.onchange?.(); return; }
     const entry = { status: 'Loading…', image: null };
     this.entries.set(key, entry);
     try {
       const f = await fileOrFolder(m, 'image');
       entry.folder = !!f.folder;
       const blob = f.blob ?? await (await fetch(f.url)).blob();
-      let bmp = await createImageBitmap(blob); // turned upright from the photo's EXIF orientation
-      entry.size = `${bmp.width}×${bmp.height}`;
-      const scale = MAX_IMAGE / Math.max(bmp.width, bmp.height);
-      if (scale < 1) {
-        const small = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * scale), resizeHeight: Math.round(bmp.height * scale), resizeQuality: 'high' });
-        bmp.close();
-        bmp = small;
-      }
-      if (this.entries.get(key) !== entry) { bmp.close(); return; } // closed while loading
-      entry.image = bmp;
+      const { image, size } = await decodePhoto(blob); // upright (EXIF) and at most MAX_IMAGE
+      entry.size = size;
+      if (this.entries.get(key) !== entry) { image.close(); return; } // closed while loading
+      entry.image = image;
       entry.status = 'loaded';
     } catch (err) {
       entry.status = `Error: ${err.message}`;
@@ -229,6 +259,15 @@ export class MediaManager {
     const e = this.entries.get(key);
     if (!e) return;
     this.entries.delete(key);
+    if (e.image) { // keep it decoded for a while: scenes often come back
+      this.photoCache.set(key, e);
+      for (const [k, old] of this.photoCache) {
+        if (this.photoCache.size <= PHOTO_CACHE) break;
+        this.photoCache.delete(k);
+        this.dispose(old);
+      }
+      return;
+    }
     this.dispose(e);
   }
 
