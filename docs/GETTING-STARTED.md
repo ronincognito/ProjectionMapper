@@ -42,7 +42,7 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 | 5 | **Slideshow** | Plays the scenes in order: **Play**, how long each scene stays (*Duration*), and the *Crossfade* between scenes. |
 | 6 | **Stage** | A live preview of what the projector shows, with the scene name above it. Draw and edit shapes here. **Keys** at the bottom lists all shortcuts. |
 | 7 | **Properties** | Settings of the selected group: effect, colors, speed, blend mode, brightness, opacity and audio reaction. Grows and scrolls as needed. |
-| 8 | **Tempo & Audio** | The beat that drives the effects: BPM, **Tap**, downbeat (⟲) and **Auto Tempo**. Below it, where the sound comes from (microphone or the Mac's own sound via BlackHole), on/off, and level meters for bass, mid and highs. |
+| 8 | **Tempo & Audio** | The beat that drives the effects: BPM, **Tap** (**T**), **Resync** (**R**: set the downbeat) and **Auto Tempo**. Below it, where the sound comes from (microphone or the Mac's own sound via BlackHole), on/off, and level meters for bass, mid and highs. |
 | 9 | **Output** | Opens the projector window and shows its status; calibration overlay, test pattern, blackout and the master brightness. |
 
 ## 2. Connect the projector and extend your screen
@@ -189,7 +189,7 @@ Most effects move **in beats**: a Pulse flashes on every beat, a Chase steps per
 
 ### Setting the tempo by hand
 - Type the **BPM**, or **tap** it: press **T** in time with the music, starting on the first beat of a bar ("the one").
-- Press **R** (or ⟲) exactly on "the one" to set the **downbeat**. This also corrects drift if the tempo was slightly off.
+- Press **R** (or the **R** button) exactly on "the one" to set the **downbeat**. This also corrects drift if the tempo was slightly off.
 - The four dots next to the BPM count the beats of the bar: each one blinks on its beat, and the larger white one swells on the downbeat (the one), so you can check it against the music.
 
 ### Getting sound into the app
@@ -209,7 +209,7 @@ Click **Levels** to show or hide the meters for **Bass**, **Mid** and **Highs**.
 Turn on **Auto Tempo** (below the BPM) to have the tempo follow the music:
 - It listens for a few seconds and only changes the tempo once it has found a **clear, steady beat** (status **Locked**, in green).
 
-  ![The Tempo & Audio panel at 124 BPM with Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Press R on the one to set the downbeat; this also fine-tunes the timing, which is kept for the next songs. Detected 124.0 BPM · clarity 7.3 / 12.2 (needs 4 / 7)". Below it the audio input switched on, and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
+  ![The Tempo & Audio panel at 124 BPM with the T and R buttons, Auto Tempo on and the status Locked; the hover info reads "Following the beat of the audio input. Press R on the one to set the downbeat; this also fine-tunes the timing, which is kept for the next songs. Detected 124.0 BPM · clarity 7.8 / 12.1 (needs 4 / 7)". Below it the audio input switched on, and the Bass, Mid and Highs LED meters.](guide/tempo-audio.png)
 
 - While the beat is unclear (an intro, a break, a fade-out) it keeps the current tempo (**Holding**, or **No Clear Beat** if it never locked). Hover over the status for details.
 - A new song's tempo is picked up a few seconds after it starts.

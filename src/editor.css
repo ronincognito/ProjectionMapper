@@ -284,6 +284,9 @@ button.scene-update:hover:not(:disabled) { color: #fdba74; }
 
 .tempo { display: flex; align-items: center; gap: 6px; }
 .tempo input { width: 70px; }
+/* Tap (T) and Resync (R): used by key almost always, so just the key as a small button; the tooltip explains */
+button.key { width: 28px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+button.key kbd { font-size: 11px; padding: 2px 5px; color: var(--text); }
 .beat-dots { display: flex; align-items: center; gap: 5px; margin-right: auto; }
 .beat-dots i { width: 5px; height: 5px; border-radius: 50%; background: #fb923c; opacity: .2; }
 .beat-dots i.downbeat { width: 8px; height: 8px; background: #fff; }
