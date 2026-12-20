@@ -39,7 +39,7 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 | 2 | **Project** | Undo and redo, start a **New** project, **Import…** and **Export** project files. |
 | 3 | **Layers** | All groups with their shapes, plus the reference photo. Select, rename, reorder (drag), regroup and hide (eye icon). Higher in the list is drawn on top. |
 | 4 | **Scenes** | Saved looks of the whole show. Click a scene or press 1–9 to recall it; **+ Scene** saves the current look. |
-| 5 | **Slideshow** | Plays the scenes in order: **Play**, how long each scene stays (*Duration*), and the *Crossfade* between scenes. |
+| 5 | **Slideshow** | Plays the scenes in order: **Play**, previous / next scene (⏮ ⏭), how long each scene stays (*Duration*), and the *Fade* between scenes. |
 | 6 | **Stage** | A live preview of what the projector shows, with the scene name above it. Draw and edit shapes here. **Keys** at the bottom lists all shortcuts. |
 | 7 | **Properties** | Settings of the selected group: effect, colors, speed, blend mode, brightness, opacity and audio reaction. Grows and scrolls as needed. |
 | 8 | **Tempo & Audio** | The beat that drives the effects: BPM, **Tap** (**T**), **Resync** (**R**: set the downbeat) and **Auto Tempo**. Below it, where the sound comes from (microphone or the Mac's own sound via BlackHole), on/off, and level meters for bass, mid and highs. |
@@ -152,7 +152,7 @@ Effects belong to **groups**, not to single shapes: every shape in a group shows
 2. Drag shapes into groups: for example *Walls*, *Door and Windows*, *Art*.
 3. Select a group (or one of its shapes) to edit it in the **Properties** panel (top right):
    - **Effect → Style:** Solid, Gradient, Pulse, Strobe, Scan Line, Outline, Outline Glow, Edge Tracer, Rainbow, Stripes, Rings, Alternate A/B, Chase, Video or Photo. The line under the menu explains each one.
-   - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them. For Edge Tracer, **Direction** sets which way the light runs around each shape on the wall: clockwise or counterclockwise, however the shape was drawn.
+   - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them. For Edge Tracer, **Direction** sets which way the light runs around each shape on the wall: clockwise or counterclockwise, however the shape was drawn. For Stripes, Gradient and Rainbow, **Direction** is where the pattern moves to, as seen on the wall (0° up, 90° right): drag the little dial (it snaps to 15°, Shift for 1°), type a value, or pick a compass direction from **▾**. For Rings, **Direction** is **Outward** (each ring grows out of the center) or **Inward** (it starts at the edge on the beat and closes in).
    - **Mix:** **Brightness** sets how bright the group is. **Blend** sets how it combines with the groups below it (Add for overlapping light, Multiply as a colour filter), and **Opacity** how much of them shows through.
    - **Audio:** see section 12.
 
@@ -186,12 +186,13 @@ A **scene** stores the look of every group (effect, colours, speed, blend…) an
 
 The **Slideshow** panel (bottom left) plays the scenes one after another.
 
-![The Scenes panel with three scenes (Evening, Party, Calm) and the Slideshow panel below it with the Play button, Duration 30 s and Crossfade 2 s.](guide/scenes-slideshow.png)
+![The Scenes panel with three scenes (Evening, Party, Calm) and the Slideshow panel below it with previous, Play and next buttons, Duration 30 s and Fade 2 s.](guide/scenes-slideshow.png)
 
 1. **Duration:** how long each scene stays, from 4 seconds to 5 minutes. Drag the label, type a value (like `30`, `1:30` or `2m`) or pick one from **▾**.
-2. **Crossfade:** how scene changes blend, from **Cut** to several seconds. This applies to every scene change, also when you click a scene or press 1–9.
+2. **Fade:** how scene changes blend (crossfade), from **Cut** to several seconds. This applies to every scene change, also when you click a scene or press 1–9.
 3. Click **▶ Play**. The slideshow starts with the current scene and loops through the list. The playing scene shows its progress in the list, and **▶ Slideshow running** appears in orange above the middle of the stage, so you can see at a glance that a show is on.
 4. It stops when you click **■ Stop**, select something in Layers or the scene list, click on the stage, or press 1–9. That way you can take over by hand at any moment.
+5. **⏮ / ⏭** go to the previous / next scene, through the whole list (keys 1–9 only reach the first nine). The keys are **←** / **→** (with nothing selected) and **Page Up** / **Page Down**, which is what a presenter remote sends. During a slideshow these don't stop it: the show keeps playing from the new scene.
 
 ## 12. Tempo and audio
 

@@ -66,11 +66,14 @@
       <section class="slideshow-panel">
         <h2>Slideshow</h2>
         <div id="slideshow" class="slideshow">
+          <button id="scene-prev" class="skip" title="Previous scene (←, or Page Up)&#10;During a slideshow it keeps playing from there"><svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><rect x="4" y="4.5" width="2" height="11" rx="0.6"/><path d="M16 4.8v10.4a.6.6 0 0 1-.92.5L7.6 10.5a.6.6 0 0 1 0-1l7.48-5.2a.6.6 0 0 1 .92.5z"/></svg></button>
           <button id="slide-play" title="Play the scenes one after another, starting with the current one">▶ Play</button>
-          <div id="slide-time"></div>
+          <button id="scene-next" class="skip" title="Next scene (→, or Page Down)&#10;During a slideshow it keeps playing from there"><svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor"><rect x="14" y="4.5" width="2" height="11" rx="0.6"/><path d="M4 4.8v10.4a.6.6 0 0 0 .92.5l7.48-5.2a.6.6 0 0 0 0-1L4.92 4.3a.6.6 0 0 0-.92.5z"/></svg></button>
         </div>
-        <label class="field scene-fade" title="Transition for every scene change, also when clicking a scene or pressing 1–9">
-          <span>Crossfade</span>
+        <div class="slideshow-settings">
+        <div id="slide-time"></div>
+        <label class="field scene-fade" title="Crossfade: the transition for every scene change, also when clicking a scene, pressing 1–9 or ← / →">
+          <span>Fade</span>
           <select id="scene-fade">
             <option value="0">Cut</option>
             <option value="0.5">0.5 s</option>
@@ -80,6 +83,7 @@
             <option value="8">8 s</option>
           </select>
         </label>
+        </div>
       </section>
     </aside>
 
@@ -151,6 +155,8 @@
             <h3>Show</h3>
             <dl>
               <dt>1–9</dt><dd>recall scene</dd>
+              <dt>← / →</dt><dd>previous / next scene (nothing selected)</dd>
+              <dt>Page Up / Down</dt><dd>previous / next scene (also a presenter remote)</dd>
               <dt>T</dt><dd>tap tempo (1st tap = beat 1)</dd>
               <dt>R</dt><dd>downbeat now (fixes drift)</dd>
             </dl>

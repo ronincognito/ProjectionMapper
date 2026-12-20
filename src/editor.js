@@ -1740,7 +1740,10 @@ function renderGroupEditor() {
       effect?.uses?.includes('tail') ? scrubField({ label: 'Tail', hint: 'Length of the light\'s tail, as a share of the shape\'s outline.', value: g.tail ?? 0.35, min: 0.05, max: 0.95, step: 0.01, scale: 100, unit: '%', presets: [0.1, 0.25, 0.5, 0.75, 0.95], apply: (v) => { g.tail = v; } }) : null,
     ),
     effect?.uses?.includes('angle') ? pair(angleField('Direction', g.angle ?? 135, (v) => { g.angle = v; },
-      `Where the ${g.effect === 'gradient' ? 'gradient drifts' : 'stripes move'} to, as seen on the output: 0° up, 90° right, 180° down, 270° left. Drag the dial to aim (snaps to 15°, Shift for 1°).`)) : null,
+      `Where the ${{ gradient: 'gradient drifts', rainbow: 'colours move' }[g.effect] || 'stripes move'} to, as seen on the output: 0° up, 90° right, 180° down, 270° left. Drag the dial to aim (snaps to 15°, Shift for 1°).`)) : null,
+    effect?.uses?.includes('rings') ? pair(Object.assign(field('Direction', liveField(el('select', {},
+      [['out', 'Outward (from Center)'], ['in', 'Inward (to Center)']].map(([v, name]) => el('option', { value: v, selected: v === (g.rings || 'out') }, name))),
+      (i) => { g.rings = i.value; })), { title: 'Outward: each ring grows out of the center. Inward: each ring starts at the edge and closes in on the center.' })) : null,
     effect?.uses?.includes('direction') ? pair(Object.assign(field('Direction', liveField(el('select', {},
       [['cw', '↻ Clockwise'], ['ccw', '↺ Counterclockwise']].map(([v, name]) => el('option', { value: v, selected: v === (g.direction || 'cw') }, name))),
       (i) => { g.direction = i.value; })), { title: 'Which way the light runs around each shape, as seen on the wall.' })) : null,
@@ -1887,6 +1890,15 @@ function startSlideshow() {
     slideshow.due = now() + ((state.sceneFade ?? 1) + state.slideTime) * 1000;
   }
   updateSlideshowButton();
+}
+/** Previous / next scene (wraps around). A running slideshow keeps going from there, with a full Duration. */
+function stepScene(dir) {
+  const n = state.scenes.length;
+  if (!n) { showToast('No scenes yet: save one with + Scene'); return; }
+  const i = state.scenes.indexOf(activeScene());
+  recallScene(i < 0 ? (dir > 0 ? 0 : n - 1) : (i + dir + n) % n, { history: !slideshow });
+  if (slideshow) slideshow.due = now() + ((state.sceneFade ?? 1) + state.slideTime) * 1000;
+  requestAnimationFrame(() => { const row = document.querySelector('#scene-list .row.active'); if (row) revealRow(row); });
 }
 function stopSlideshow() {
   if (!slideshow) return;
@@ -2091,9 +2103,16 @@ $('#add-group').onclick = () => {
 };
 $('#save-scene').onclick = saveScene;
 $('#slide-play').onclick = () => (slideshow ? stopSlideshow() : startSlideshow());
+$('#scene-prev').onclick = () => stepScene(-1);
+$('#scene-next').onclick = () => stepScene(1);
 // Any interaction in Layers or Scenes (not in the Slideshow panel itself) stops the slideshow.
+// Folding a panel (its header, not its buttons) and dragging a list's scrollbar don't: they only change the view.
 document.addEventListener('pointerdown', (e) => {
-  if (slideshow && e.target.closest?.('.panel.left') && !e.target.closest('.slideshow-panel')) stopSlideshow();
+  const t = e.target;
+  if (!slideshow || !t.closest?.('.panel.left') || t.closest('.slideshow-panel')) return;
+  if (t.closest('.foldable > h2') && !t.closest('button')) return;
+  if (t.matches('#scene-list, #layer-tree, .panel.left > section')) return; // the list's own box: its scrollbar or empty space
+  stopSlideshow();
 }, true);
 $('#open-output').onclick = openOutput;
 $('#calib').onchange = (e) => setView({ calib: e.target.checked });
@@ -2336,6 +2355,8 @@ window.addEventListener('keydown', (e) => {
   if (mod && e.altKey && e.code === 'BracketLeft') { e.preventDefault(); reorderSelection('back'); return; }
   if (mod) return;
 
+  if (k === 'PageUp' || k === 'PageDown') { e.preventDefault(); stepScene(k === 'PageDown' ? 1 : -1); return; }
+  if ((k === 'ArrowLeft' || k === 'ArrowRight') && !selShape() && !e.shiftKey) { e.preventDefault(); stepScene(k === 'ArrowRight' ? 1 : -1); return; }
   if (k.startsWith('Arrow')) {
     if (!selShape()) return;
     e.preventDefault();
