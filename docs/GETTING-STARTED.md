@@ -167,6 +167,8 @@ Number fields work like a slider: **drag the label** to change the value (⇧ fo
 
 **Photo:** choose the *Photo* style, then an image (JPEG, PNG and other image formats). It has the same *Fit*, *Mapping* and *Beat Effect* settings as video. Large photos are scaled down to 2048 pixels on the longest side, still more than a projector shows, so scene changes stay smooth.
 
+**Random photo or video:** choose *⚄ Random (Media Folder)* as the image (Photo) or source (Video), and the group shows a random photo or video from the media folder. It picks a new one each time the scene starts, and with *New Photo* / *New Video* also every 4, 8, 16 or 32 bars, crossfading on the bar line. A random video starts from its beginning; the next one is loaded ahead (paused), so the change is smooth. The reference photo is never picked, nor any file whose name starts with "reference". The editor and the projector always show the same one.
+
 **The media folder.** Keep your videos and photos in the `media` folder inside the app's folder. They are listed under *Media Folder* in the Source and Image menus, so you pick them without a file dialog (which can make the projector drop out of fullscreen). Files you choose with *Choose … File…* from elsewhere are stored in the browser. When a project is imported on another computer or in another browser, those files are missing there: the app then looks for a file with the same name in the `media` folder and uses it. This also works for the reference photo. Only files directly in `media` are listed, not those in subfolders.
 
 ## 10. Create scenes

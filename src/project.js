@@ -5,7 +5,7 @@ import { EFFECTS } from './shaders.js';
 const STORAGE_KEY = 'projection-mapper/project/v1';
 
 export const SPEEDS = [0.25, 0.5, 1, 2, 4];
-export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand', 'direction', 'image'];
+export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand', 'direction', 'image', 'randomEvery'];
 
 export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 9);
 
@@ -16,7 +16,8 @@ const GROUP_DEFAULTS = {
   blend: 'normal', // how the group combines with the layers below it, see BLEND_MODES in shaders.js
   opacity: 1,       // 0..1: lets the layers below show through
   media: null,   // video source, see media.js
-  image: null,   // photo effect: { type: 'file', id, name } (image file in IndexedDB)
+  image: null,   // photo effect: { type: 'file', id, name } (IndexedDB) | { type: 'folder', name } | { type: 'random' }
+  randomEvery: 8, // random photo / video: a new one every N bars (0 = only at scene start)
   fit: 'cover',  // stretch | cover | contain
   span: 'shape', // shape: video per shape (perspective) | group: one video across the group
   videoFx: 'none', // beat effect on top of video: none | pulse | strobe
@@ -100,6 +101,7 @@ export function normalizeProject(p) {
     shapes: [],
     scenes: Array.isArray(p.scenes) ? p.scenes : [],
     activeScene: null,
+    sceneStart: +p.sceneStart || 0, // when the current scene was recalled (ms): seeds the random photos
     sceneFade: typeof p.sceneFade === 'number' ? p.sceneFade : 1, // crossfade time (s) when recalling a scene
     slideTime: typeof p.slideTime === 'number' ? Math.min(300, Math.max(4, p.slideTime)) : 10, // slideshow: seconds per scene
   };

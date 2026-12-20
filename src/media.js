@@ -4,6 +4,8 @@
 //               | { type: 'camera', deviceId, label } → live camera / capture device
 //   group.image = { type: 'file',   id, name }        → image file stored in IndexedDB (Photo effect)
 //   either one  = { type: 'folder', name }            → file in the app's media/ folder, read from the local server
+//   group.image / group.media = { type: 'random' }    → a random photo / video from the media/ folder (never the
+//                                                       reference photo): a new one at each scene start and every `randomEvery` bars
 //
 // A stored file that is missing in this browser (e.g. after importing a project) is looked up by its
 // name in the media/ folder, so it doesn't have to be chosen again.
@@ -11,7 +13,7 @@
 // Both windows run their own MediaManager. Video files live in IndexedDB
 // (same origin, so the output window can read what the editor stored, and
 // they survive reloads). Cameras are opened by device id in each window.
-import { now } from './clock.js';
+import { now, beatsAt } from './clock.js';
 
 const DB_NAME = 'projection-mapper-media';
 const STORE = 'files';
@@ -135,6 +137,29 @@ async function decodeHere(blob) {
   }
   return { image: bmp, size };
 }
+// ---- Random photo: the same pick in the editor and the output window, from the project alone
+// (group id + scene start + the beat), so nothing about the pick has to be sent between windows.
+const RANDOM_FADE = 1; // beats: crossfade from one random photo to the next
+const isRandom = (g) => (g.effect === 'photo' ? g.image : g.effect === 'video' ? g.media : null)?.type === 'random';
+function hashStr(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function shuffled(list, seed) { // the same order for the same seed
+  const a = [...list];
+  let x = seed || 1;
+  for (let i = a.length - 1; i > 0; i--) {
+    x = (x ^ (x << 13)) >>> 0; x = (x ^ (x >>> 17)) >>> 0; x = (x ^ (x << 5)) >>> 0;
+    const j = x % (i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const inFolder = (name) => ({ type: 'folder', name });
+/** Key + descriptor of a folder file as the group's kind of source (photo or video). */
+const folderSource = (g, name) => (g.effect === 'photo' ? [imageKey(inFolder(name)), inFolder(name)] : [mediaKey(inFolder(name)), inFolder(name)]);
+
 /** What a group shows from the media manager: its video, or its image for the Photo effect. */
 const sourceOf = (g) => (g.effect === 'video' ? [mediaKey(g.media), g.media] : g.effect === 'photo' ? [imageKey(g.image), g.image] : [null]);
 
@@ -142,6 +167,17 @@ export class MediaManager {
   constructor() {
     this.entries = new Map(); // key → { video, stream, url, status }
     this.photoCache = new Map(); // key → closed photo entry, oldest first (see PHOTO_CACHE)
+    this.photos = [];            // image files in the media folder, for Random
+    this.videos = [];            // video files in the media folder, for Random
+    this.project = null;         // last project seen by sync(), for the status text
+    const loadList = async () => {
+      const files = await listMediaFolder();
+      this.photos = files.filter((n) => IMAGE_EXT.test(n));
+      this.videos = files.filter((n) => VIDEO_EXT.test(n));
+      this.onchange?.();
+    };
+    loadList();
+    setInterval(loadList, 15000); // pick up photos added to the folder
     this.onchange = null;
     // Keep videos in the DOM (invisible) so the browser never throttles decoding.
     this.holder = document.createElement('div');
@@ -150,25 +186,72 @@ export class MediaManager {
   }
 
   /** Open sources used by video groups; close the ones no longer used. */
-  sync(project) {
-    const needed = new Map();
-    // Also keep the outgoing scene's videos while a crossfade runs.
+  /**
+   * Random photo / video: which folder file a group shows now (cur), the one it is fading from (prev, while k < 1)
+   * and the next one (loaded ahead). Null when the folder has none.
+   */
+  randomPick(project, g, t = now()) {
+    // Never the reference photo: by its name, and any file named "reference…" (the stored name can be outdated).
+    const list = g.effect === 'video' ? this.videos
+      : this.photos.filter((n) => n !== project.refPhoto?.name && !/^reference/i.test(n));
+    if (!list.length) return null;
+    const start = project.sceneStart ?? 0;
+    const order = shuffled(list, hashStr(`${g.id}|${start}`));
+    const at = (i) => order[((i % order.length) + order.length) % order.length];
+    const bars = +g.randomEvery || 0;
+    let c = 0, k = 1;
+    if (bars > 0 && project.tempo) {
+      const period = bars * 4; // beats; changes fall on the bar lines (beat 1 = the downbeat set with R)
+      const b = beatsAt(project.tempo, t);
+      c = Math.max(0, Math.floor(b / period) - Math.floor(beatsAt(project.tempo, start) / period));
+      if (c > 0) k = Math.min(1, (b - Math.floor(b / period) * period) / RANDOM_FADE);
+    }
+    return { cur: at(c), prev: c > 0 && k < 1 ? at(c - 1) : null, next: bars > 0 && order.length > 1 ? at(c + 1) : null, k, count: list.length };
+  }
+
+  /** The outgoing look during a scene crossfade, with its own scene start (so its random photos don't jump). */
+  static fadeLooks(project) {
     const f = project.fade;
-    const fading = f && now() < f.start + f.dur;
-    const looks = [...project.groups, ...(fading ? Object.values(f.from?.groups || {}) : [])];
-    for (const g of looks) {
+    if (!f || now() >= f.start + f.dur) return [];
+    const from = { ...project, sceneStart: f.from?.sceneStart ?? project.sceneStart };
+    return Object.entries(f.from?.groups || {}).map(([id, look]) => [{ ...look, id }, from]);
+  }
+
+  sync(project) {
+    this.project = project;
+    const needed = new Map();
+    const play = new Set(), ahead = new Set(); // random videos: shown now / only loaded ahead (paused)
+    const looks = [...project.groups.map((g) => [g, project]), ...MediaManager.fadeLooks(project)];
+    for (const [g, p] of looks) {
+      if (isRandom(g)) {
+        if (g.hidden) continue;
+        const pick = this.randomPick(p, g);
+        for (const name of [pick?.cur, pick?.prev, pick?.next]) {
+          if (!name) continue;
+          const [k, m] = folderSource(g, name);
+          needed.set(k, m);
+          (name === pick.next && name !== pick.cur && name !== pick.prev ? ahead : play).add(k);
+        }
+        continue;
+      }
       // A hidden group's video is closed so it doesn't take decoding time; it restarts when shown.
       // (Photos stay loaded: they cost nothing per frame.)
       if (g.hidden && g.effect === 'video') continue;
       const [k, m] = sourceOf(g);
       if (k) needed.set(k, m);
     }
-    for (const [k, m] of needed) if (!this.entries.has(k)) this.open(k, m);
+    for (const [k, m] of needed) if (!this.entries.has(k)) this.open(k, m, { paused: ahead.has(k) && !play.has(k) });
     for (const k of [...this.entries.keys()]) if (!needed.has(k)) this.close(k);
+    // A random video loaded ahead waits paused on its first frame, and starts when its turn comes.
+    for (const k of play) {
+      const v = this.entries.get(k)?.video;
+      if (v?.paused && this.entries.get(k).status === 'playing') v.play().catch(() => {});
+    }
   }
 
   /** What to draw for a video or photo group: { el, w, h, still } once it is ready, else null. */
-  source(g) {
+  source(g, project = this.project) {
+    if (isRandom(g)) return this.randomSource(g, project);
     const [k] = sourceOf(g);
     const e = k && this.entries.get(k);
     if (!e) return null;
@@ -178,7 +261,31 @@ export class MediaManager {
   }
 
   /** Status line for the Properties panel of a video or photo group. */
+  /** Random photo: the current photo, plus the previous one and how far the crossfade is (k). */
+  randomSource(g, project) {
+    const pick = project && this.randomPick(project, g);
+    if (!pick) return null;
+    const ready = (name) => {
+      const e = name && this.entries.get(folderSource(g, name)[0]);
+      if (e?.image) return { el: e.image, w: e.image.width, h: e.image.height, still: true };
+      const v = e?.video;
+      return v && v.readyState >= 2 && v.videoWidth ? { el: v, w: v.videoWidth, h: v.videoHeight, still: false } : null;
+    };
+    const cur = ready(pick.cur), prev = ready(pick.prev);
+    if (!cur) return prev; // the new one isn't ready yet: keep showing the previous one
+    return prev && pick.k < 1 ? { ...cur, prev, k: pick.k } : cur;
+  }
+
   groupStatus(g) {
+    if (isRandom(g)) {
+      const what = g.effect === 'video' ? 'videos' : 'photos';
+      if (g.hidden && g.effect === 'video') return 'Not playing while the group is hidden';
+      const pick = this.project && this.randomPick(this.project, g);
+      if (!pick) return `No ${what} in the media folder`;
+      const e = this.entries.get(folderSource(g, pick.cur)[0]);
+      const ok = e?.image || (e?.video?.readyState >= 2);
+      return `Random from ${pick.count} ${what} · ${ok ? `now: ${pick.cur}` : `loading ${pick.cur}…`}`;
+    }
     if (g.effect !== 'photo') {
       if (g.hidden && g.media && !this.entries.has(mediaKey(g.media))) return 'Not playing while the group is hidden';
       return this.status(g.media);
@@ -203,13 +310,14 @@ export class MediaManager {
     return e.status;
   }
 
-  async open(key, m) {
+  async open(key, m, { paused = false } = {}) {
     if (key.startsWith('img:')) { this.openImage(key, m); return; }
     const video = document.createElement('video');
     video.muted = true;
     video.loop = true;
     video.playsInline = true;
-    video.autoplay = true;
+    video.autoplay = !paused;
+    video.preload = 'auto';
     this.holder.append(video);
     const entry = { video, status: 'Loading…' };
     this.entries.set(key, entry);
@@ -227,7 +335,7 @@ export class MediaManager {
         video.srcObject = entry.stream;
       }
       if (this.entries.get(key) !== entry) { this.dispose(entry); return; } // closed while loading
-      await video.play();
+      if (!paused) await video.play(); // (loaded ahead: sync() starts it when its turn comes)
       entry.status = 'playing';
     } catch (err) {
       entry.status = `Error: ${err.message}`;

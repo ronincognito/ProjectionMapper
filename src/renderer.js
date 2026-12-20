@@ -361,15 +361,18 @@ export class Renderer {
         gl.uniformMatrix3fv(u.uInvH, true, shapeInvH(s.verts));
       }
 
-      const src = media ? media.source(g) : null; // video or photo
+      const src = media ? media.source(g, project) : null; // video or photo
       const video = src?.el;
       gl.uniform1i(u.uHasTex, video ? 1 : 0);
       gl.uniform1i(u.uVideoFx, VIDEO_FX_INDEX[g.videoFx] ?? 0);
       gl.uniform1f(u.uFxDepth, g.fxDepth ?? 1);
+      const target = gb ? ((gb.maxX - gb.minX) * rw) / Math.max((gb.maxY - gb.minY) * rh, 1e-6) : pixelAspect(s.verts, rw, rh);
+      const useSource = (sc) => { // bind a video / photo and fit it to the shape
+        this.bindVideo(sc.el, sc.still);
+        gl.uniform1f(u.uAspect, target / (sc.w / sc.h));
+      };
       if (video) {
-        this.bindVideo(video, src.still);
-        const target = gb ? ((gb.maxX - gb.minX) * rw) / Math.max((gb.maxY - gb.minY) * rh, 1e-6) : pixelAspect(s.verts, rw, rh);
-        gl.uniform1f(u.uAspect, target / (src.w / src.h));
+        useSource(src);
         gl.uniform1i(u.uFit, FIT_INDEX[g.fit] ?? 1);
       }
       gl.uniform1f(u.uPerim, perim);
@@ -389,7 +392,8 @@ export class Renderer {
       const blend = view.calib ? 0 : Math.max(0, BLEND_INDEX[g.blend] ?? 0);
       this.setBlend(blend);
       gl.uniform1i(u.uBlend, blend);
-      gl.uniform1f(u.uOpacity, (view.calib ? 1 : g.opacity ?? 1) * (view.dim ?? 1));
+      const opacity = (view.calib ? 1 : g.opacity ?? 1) * (view.dim ?? 1);
+      gl.uniform1f(u.uOpacity, opacity);
       gl.uniform1f(u.uSeed, (i * 0.137) % 1);
       gl.uniform1f(u.uIndex, groupIndex.get(s.id));
       gl.uniform1f(u.uGroupSize, groupSize.get(s.group));
@@ -398,6 +402,15 @@ export class Renderer {
       gl.uniform1i(u.uCalib, view.calib ? (selected ? 2 : 1) : 0);
       gl.uniform1i(u.uSelVert, selected ? view.selectedVertex : -1);
 
+      if (src?.prev && !view.calib) {
+        // Random photo changing: the previous photo, then the new one fading in over it.
+        // (Normal covers, so the old one stays full underneath; other modes add up, so both are scaled.)
+        useSource(src.prev);
+        gl.uniform1f(u.uOpacity, opacity * (blend === 0 ? 1 : 1 - src.k));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        useSource(src);
+        gl.uniform1f(u.uOpacity, opacity * src.k);
+      }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     });
     this.setBlend(0); // leave normal blending for the crossfade composite

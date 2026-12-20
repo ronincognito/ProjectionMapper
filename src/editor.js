@@ -935,11 +935,13 @@ function recallScene(i, { history = true } = {}) {
   const draft = sceneDrafts.get(sc.id);
   sceneDrafts.delete(sc.id); // it becomes the live look (and is parked again if still unsaved)
   // Crossfade from the current look (renderer + output window read `fade`).
-  const from = sceneSnapshot(state);
+  const from = { ...sceneSnapshot(state), sceneStart: state.sceneStart }; // outgoing random photos keep their pick
   const dur = (state.sceneFade ?? 1) * 1000;
   change((s) => {
-    if (dur > 0) s.fade = { from, start: now(), dur };
+    const t = now();
+    if (dur > 0) s.fade = { from, start: t, dur };
     else delete s.fade;
+    s.sceneStart = t; // new random photos for the scene
     applyLook(s, sc);
     if (draft) applyLook(s, draft);
     setActiveScene(s, sc.id);
@@ -1452,6 +1454,7 @@ async function refreshCameras() {
 const FITS = [['cover', 'Fill (Crop)'], ['contain', 'Fit (Letterbox)'], ['stretch', 'Stretch']];
 const SPANS = [['shape', 'Each Shape (Perspective)'], ['group', 'Across Group']];
 const VIDEO_FX = [['none', 'None'], ['pulse', 'Pulse'], ['strobe', 'Strobe']];
+const RANDOM_EVERY = [[0, 'Only at Scene Start'], [4, 'Every 4 Bars'], [8, 'Every 8 Bars'], [16, 'Every 16 Bars'], [32, 'Every 32 Bars']];
 
 let videoTargetGroupId = null;
 $('#video-file').addEventListener('change', async (e) => {
@@ -1515,12 +1518,14 @@ function imageSelect(g) {
   const m = g.image;
   const sel = el('select', {}, [
     el('option', { value: 'none', selected: !m }, '— None —'),
+    el('option', { value: 'random', selected: m?.type === 'random' }, '\u2684\uFE0E Random (Media Folder)'),
     ...folderOptions(m, IMAGE_EXT),
     m?.type === 'file' ? el('option', { value: 'current', selected: true }, `🖼 ${m.name}`) : null,
     el('option', { value: 'pick-file' }, 'Choose Image File…'),
   ].filter(Boolean));
   sel.addEventListener('change', () => {
     if (sel.value === 'none') change(() => { g.image = null; });
+    else if (sel.value === 'random') change(() => { g.image = { type: 'random' }; });
     else if (sel.value.startsWith('dir:')) change(() => { g.image = { type: 'folder', name: sel.value.slice(4) }; });
     else if (sel.value === 'pick-file') {
       imageTargetGroupId = g.id;
@@ -1533,7 +1538,11 @@ function imageSelect(g) {
 
 function sourceSelect(g) {
   const m = g.media;
-  const opts = [el('option', { value: 'none', selected: !m }, '— None —'), ...folderOptions(m, VIDEO_EXT)];
+  const opts = [
+    el('option', { value: 'none', selected: !m }, '— None —'),
+    el('option', { value: 'random', selected: m?.type === 'random' }, '\u2684\uFE0E Random (Media Folder)'),
+    ...folderOptions(m, VIDEO_EXT),
+  ];
   if (m?.type === 'file') opts.push(el('option', { value: 'current', selected: true }, `📁 ${m.name}`));
   const camIds = new Set();
   cameras.forEach((c, i) => {
@@ -1551,6 +1560,7 @@ function sourceSelect(g) {
   sel.addEventListener('change', async () => {
     const v = sel.value;
     if (v === 'none') change(() => { g.media = null; });
+    else if (v === 'random') change(() => { g.media = { type: 'random' }; });
     else if (v.startsWith('dir:')) change(() => { g.media = { type: 'folder', name: v.slice(4) }; });
     else if (v === 'pick-file') {
       videoTargetGroupId = g.id;
@@ -1650,6 +1660,14 @@ function renderGroupEditor() {
         ? hinted(field('Image', imageSelect(g)), 'The image to show: a file from the media folder (the app\'s media/ folder), or another JPEG, PNG or other image file. Large photos are scaled down to 2048 pixels on the longest side.')
         : hinted(field('Source', sourceSelect(g)), 'Where the video comes from: a file from the media folder (the app\'s media/ folder), another video file, or a camera or capture device.'),
       el('div', { class: 'muted small media-status', id: 'media-status' }, media.groupStatus(g)),
+      (isPhoto ? g.image : g.media)?.type === 'random'
+        ? hinted(field(isPhoto ? 'New Photo' : 'New Video', liveField(
+          el('select', {}, RANDOM_EVERY.map(([v, label]) => el('option', { value: v, selected: v === (+g.randomEvery || 0) }, label))),
+          (i) => { g.randomEvery = +i.value; },
+        )), isPhoto
+          ? 'A new random photo at every scene start, and then every few bars (with a short crossfade on the bar line). The reference photo (and any file whose name starts with “reference”) is never picked.'
+          : 'A new random video at every scene start, and then every few bars (with a short crossfade on the bar line). Each video starts from its beginning.')
+        : null,
       hinted(field('Fit', mkSelect('fit', FITS)), `How the ${isPhoto ? 'image' : 'video'} fills the shape: crop it to fill, fit it with black bars, or stretch it.`),
       hinted(field('Mapping', mkSelect('span', SPANS)), isPhoto
         ? 'Each Shape: the image in every shape, following its perspective. Across Group: one image spread over all shapes of the group.'
