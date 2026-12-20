@@ -24,10 +24,13 @@ channel.on((msg) => {
   else if (msg.type === 'audio') { energy = msg.energy; audioAt = performance.now(); }
 });
 
+// In device pixels, as rendered: CSS pixels change with the browser zoom (Chrome keeps one zoom per
+// site, so ⌘− in the editor also zooms this window), which would show 2133×1200 for a 1920×1080 projector.
 function reportSize() {
+  const dpr = window.devicePixelRatio || 1;
   channel.send('outputSize', {
-    w: window.innerWidth,
-    h: window.innerHeight,
+    w: Math.round(window.innerWidth * dpr),
+    h: Math.round(window.innerHeight * dpr),
     fullscreen: !!document.fullscreenElement,
   });
 }
