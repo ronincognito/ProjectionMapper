@@ -5,7 +5,7 @@ import { EFFECTS } from './shaders.js';
 const STORAGE_KEY = 'projection-mapper/project/v1';
 
 export const SPEEDS = [0.25, 0.5, 1, 2, 4];
-export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand', 'direction', 'image', 'randomEvery', 'angle'];
+export const LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span', 'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand', 'direction', 'image', 'randomEvery', 'angle', 'rings'];
 
 export const newId = (prefix) => prefix + Math.random().toString(36).slice(2, 9);
 
@@ -23,7 +23,8 @@ const GROUP_DEFAULTS = {
   videoFx: 'none', // beat effect on top of video: none | pulse | strobe
   fxDepth: 0.8,    // 0..1, how dark the video gets between flashes
   tail: 0.35,      // edge tracer: tail length, fraction of the shape's outline
-  angle: 135,      // stripes, gradient: where they move to, in degrees as seen on the output (0 up, 90 right, as in CSS)
+  angle: 135,      // stripes, gradient, rainbow: where they move to, in degrees as seen on the output (0 up, 90 right, as in CSS)
+  rings: 'out',     // rings: out (grow from the center) | in (close in from the edge)
   direction: 'cw', // edge tracer: cw | ccw, as seen on the wall (whatever order the corners were drawn in)
 };
 
@@ -132,7 +133,7 @@ export function normalizeProject(p) {
   out.groups.forEach(reactOff);
   out.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach(reactOff));
   // Scenes saved before Direction existed: their stripes moved down-right (the default), not with whatever angle is current.
-  out.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach((look) => { if (look.effect && !('angle' in look)) look.angle = GROUP_DEFAULTS.angle; }));
+  out.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach((look) => { if (look.effect && !('angle' in look)) look.angle = GROUP_DEFAULTS.angle; if (look.effect && !('rings' in look)) look.rings = GROUP_DEFAULTS.rings; }));
   out.scenes.forEach((sc) => {
     if (!sc.shapes) sc.shapes = Object.fromEntries(out.shapes.map((sh) => [sh.id, { hidden: sh.hidden }]));
   });

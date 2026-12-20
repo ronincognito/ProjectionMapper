@@ -25,9 +25,9 @@ export const EFFECTS = [
   { id: 'scan', code: 4, name: 'Scan Line', desc: 'Bar sweeping top→bottom, follows perspective.', uses: ['A', 'B', 'speed'] },
   { id: 'outline', code: 5, name: 'Outline Glow', desc: 'Glowing border breathing with the beat.', uses: ['A', 'speed', 'width'] },
   { id: 'tracer', code: 6, name: 'Edge Tracer', desc: 'A light running around the edges; its tail fades from A to B.', uses: ['A', 'B', 'speed', 'width', 'tail', 'direction'] },
-  { id: 'rainbow', code: 7, name: 'Rainbow', desc: 'Hue cycle across the surface.', uses: ['speed'] },
+  { id: 'rainbow', code: 7, name: 'Rainbow', desc: 'Hue cycle across the surface; Direction sets where the colours move to.', uses: ['speed', 'angle'] },
   { id: 'stripes', code: 8, name: 'Stripes', desc: 'Moving A/B stripes; Direction sets where they move to.', uses: ['A', 'B', 'speed', 'angle'] },
-  { id: 'rings', code: 9, name: 'Rings', desc: 'Ring expanding from the center on each beat.', uses: ['A', 'B', 'speed'] },
+  { id: 'rings', code: 9, name: 'Rings', desc: 'A ring on each beat, growing out of the center or closing in from the edge.', uses: ['A', 'B', 'speed', 'rings'] },
   { id: 'alternate', code: 10, name: 'Alternate A/B', desc: 'Switch between A and B every beat.', uses: ['A', 'B', 'speed'] },
   { id: 'chase', code: 11, name: 'Chase', desc: 'Shapes in the group light up in A one after another, fading to B; the others show B (set B to black for dark gaps).', uses: ['A', 'B', 'speed'] },
   { id: 'video', code: 12, name: 'Video', desc: 'A video file or live camera / capture input.', uses: [] },
@@ -80,8 +80,8 @@ uniform float uAspect;  // target aspect / video aspect
 uniform int uVideoFx;   // beat effect on video: 0 none, 1 pulse, 2 strobe
 uniform float uFxDepth; // how far the beat effect darkens the video (0..1)
 uniform float uTail;    // edge tracer: tail length as a fraction of the perimeter
-uniform vec2 uWave;     // stripes, gradient: uv → stripe phase (direction and density, as seen on the output)
-uniform bool uReverse;  // edge tracer: run against the corner order (to get the chosen direction on the wall)
+uniform vec2 uWave;     // stripes, gradient, rainbow: uv → stripe phase (direction and density, as seen on the output)
+uniform bool uReverse;  // edge tracer: run against the corner order (to get the chosen direction on the wall); rings: inward
 
 const float TAU = 6.2831853;
 
@@ -160,13 +160,14 @@ void main() {
     float fade = behind < len ? 1.0 - t * t : 0.0;
     col = mix(uColA, uColB, smoothstep(0.0, 0.6, t)) * edge * fade;
   } else if (uEffect == 7) {     // rainbow
-    col = hsv2rgb(vec3(fract(uv.x * 0.5 + uv.y * 0.5 + b * 0.125 + uSeed), 0.85, 1.0));
+    col = hsv2rgb(vec3(fract(-dot(uv, uWave) / 8.0 + b * 0.125 + uSeed), 0.85, 1.0)); // same spread as before; moves toward Direction
   } else if (uEffect == 8) {     // stripes
     float s = smoothstep(0.45, 0.55, abs(fract(dot(uv, uWave) - b * 0.5) - 0.5) * 2.0);
     col = mix(uColB, uColA, s);
   } else if (uEffect == 9) {     // rings
     float r = length(uv - 0.5) * 1.4142;
-    col = uColA * smoothstep(0.08, 0.0, abs(r - ph)) * (1.0 - ph) + uColB * 0.05;
+    float rr = uReverse ? 1.0 - ph : ph; // inward: starts at the edge on the beat and closes in
+    col = uColA * smoothstep(0.08, 0.0, abs(r - rr)) * (1.0 - ph) + uColB * 0.05;
   } else if (uEffect == 10) {    // alternate
     col = mod(floor(b), 2.0) < 1.0 ? uColA : uColB;
   } else if (uEffect == 11) {    // chase

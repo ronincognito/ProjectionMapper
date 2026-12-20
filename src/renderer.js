@@ -44,7 +44,7 @@ out vec4 outColor;
 void main() { outColor = texture(uTex, vUv) * uAlpha; }`;
 
 /** Approximate width/height of a shape in pixels (quads: average opposite edges). */
-/** Stripes and gradient: the uv → phase vector that makes stripes move toward `angle` (degrees, 0 = up, 90 = right, as in CSS)
+/** Stripes, gradient and rainbow: the uv → phase vector that makes stripes move toward `angle` (degrees, 0 = up, 90 = right, as in CSS)
  *  on the output, whatever the shape's proportions or corner order. invH maps output → uv (row-major);
  *  its inverse's slope at the shape's centre says where the uv axes point in output pixels. */
 function stripeWave(invH, angle, W, H) {
@@ -376,7 +376,7 @@ export class Renderer {
         invH = shapeInvH(s.verts);
       }
       gl.uniformMatrix3fv(u.uInvH, true, invH);
-      if (g.effect === 'stripes' || g.effect === 'gradient') gl.uniform2fv(u.uWave, stripeWave(invH, g.angle ?? 135, rw, rh));
+      if (g.effect === 'stripes' || g.effect === 'gradient' || g.effect === 'rainbow') gl.uniform2fv(u.uWave, stripeWave(invH, g.angle ?? 135, rw, rh));
 
       const src = media ? media.source(g, project) : null; // video or photo
       const video = src?.el;
@@ -404,7 +404,7 @@ export class Renderer {
       gl.uniform1f(u.uBorder, g.border);
       gl.uniform1f(u.uTail, g.tail ?? 0.35);
       // y points down, so a positive area means the corners run clockwise on the wall
-      gl.uniform1i(u.uReverse, (area2 > 0) !== ((g.direction ?? 'cw') === 'cw') ? 1 : 0);
+      gl.uniform1i(u.uReverse, g.effect === 'rings' ? (g.rings === 'in' ? 1 : 0) : (area2 > 0) !== ((g.direction ?? 'cw') === 'cw') ? 1 : 0);
       // Blend mode and opacity. The calibration overlay always draws normally so its marks stay visible.
       const blend = view.calib ? 0 : Math.max(0, BLEND_INDEX[g.blend] ?? 0);
       this.setBlend(blend);
