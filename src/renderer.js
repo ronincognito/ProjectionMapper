@@ -1,6 +1,6 @@
 // WebGL2 renderer shared by the editor preview and the output window.
 import { VERT, FRAG, EFFECTS, MAX_VERTS, BLEND_MODES } from './shaders.js';
-import { shapeInvH, bbox } from './geometry.js';
+import { shapeInvH, bbox, invert3 } from './geometry.js';
 import { now } from './clock.js';
 import { fadeFrom } from './project.js';
 
@@ -44,6 +44,20 @@ out vec4 outColor;
 void main() { outColor = texture(uTex, vUv) * uAlpha; }`;
 
 /** Approximate width/height of a shape in pixels (quads: average opposite edges). */
+/** Stripes and gradient: the uv → phase vector that makes stripes move toward `angle` (degrees, 0 = up, 90 = right, as in CSS)
+ *  on the output, whatever the shape's proportions or corner order. invH maps output → uv (row-major);
+ *  its inverse's slope at the shape's centre says where the uv axes point in output pixels. */
+function stripeWave(invH, angle, W, H) {
+  const m = invert3(invH);
+  if (!m) return [4, 4];
+  const at = (u, v) => { const z = m[6] * u + m[7] * v + m[8]; return [(m[0] * u + m[1] * v + m[2]) / z * W, (m[3] * u + m[4] * v + m[5]) / z * H]; };
+  const c = at(0.5, 0.5), x = at(0.51, 0.5), y = at(0.5, 0.51);
+  const ex = [(x[0] - c[0]) / 0.01, (x[1] - c[1]) / 0.01], ey = [(y[0] - c[0]) / 0.01, (y[1] - c[1]) / 0.01]; // px per uv unit
+  const a = (angle * Math.PI) / 180, d = [Math.sin(a), -Math.cos(a)]; // output y points down
+  const period = Math.sqrt(Math.abs(ex[0] * ey[1] - ex[1] * ey[0])) / (4 * Math.SQRT2); // same density as before
+  return [(ex[0] * d[0] + ex[1] * d[1]) / period, (ey[0] * d[0] + ey[1] * d[1]) / period];
+}
+
 function pixelAspect(verts, W, H) {
   const d = (a, b) => Math.hypot((b[0] - a[0]) * W, (b[1] - a[1]) * H);
   if (verts.length === 4) {
@@ -57,7 +71,7 @@ function pixelAspect(verts, W, H) {
 const UNIFORMS = [
   'uBBox', 'uRes', 'uVerts', 'uCount', 'uInvH', 'uPerim', 'uBeats', 'uAudio', 'uMaster',
   'uEffect', 'uColA', 'uColB', 'uSpeed', 'uIntensity', 'uAudioAmt', 'uBorder', 'uSeed',
-  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uReverse', 'uView', 'uDim', 'uOpacity', 'uBlend',
+  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uWave', 'uReverse', 'uView', 'uDim', 'uOpacity', 'uBlend',
 ];
 
 const FIT_INDEX = { stretch: 0, cover: 1, contain: 2 };
@@ -354,12 +368,15 @@ export class Renderer {
       gl.uniform2fv(u.uVerts, this.vertBuf);
       gl.uniform1i(u.uCount, n);
       const gb = groupBox.get(g.id);
+      let invH;
       if (gb) {
         const w = Math.max(gb.maxX - gb.minX, 1e-6), h = Math.max(gb.maxY - gb.minY, 1e-6);
-        gl.uniformMatrix3fv(u.uInvH, true, [1 / w, 0, -gb.minX / w, 0, 1 / h, -gb.minY / h, 0, 0, 1]);
+        invH = [1 / w, 0, -gb.minX / w, 0, 1 / h, -gb.minY / h, 0, 0, 1];
       } else {
-        gl.uniformMatrix3fv(u.uInvH, true, shapeInvH(s.verts));
+        invH = shapeInvH(s.verts);
       }
+      gl.uniformMatrix3fv(u.uInvH, true, invH);
+      if (g.effect === 'stripes' || g.effect === 'gradient') gl.uniform2fv(u.uWave, stripeWave(invH, g.angle ?? 135, rw, rh));
 
       const src = media ? media.source(g, project) : null; // video or photo
       const video = src?.el;

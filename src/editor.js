@@ -1004,13 +1004,17 @@ function scrubField(o) {
   const label = el('span', { class: 'scrub-label' }, o.label);
   const input = el('input', { type: 'text', class: 'scrub-value', value: fmt(v), spellcheck: false, autocomplete: 'off' });
   const presetBtn = o.presets?.length ? el('button', { class: 'scrub-presets', title: 'Presets', tabindex: -1 }, '▾') : null;
-  const wrap = el('div', { class: 'scrub', title: o.hint || '' }, label, input, presetBtn); // hint: what the value does
+  // o.extra({ set, finish }) → an extra control inside the field (e.g. the direction dial); its update(v) follows the value
+  let extra = null;
+  const wrap = el('div', { class: 'scrub', title: o.hint || '' }, label, input); // hint: what the value does
 
   const set = (nv) => {
-    nv = +clamp(Math.round(nv / step) * step, min, max).toFixed(6);
+    nv = Math.round(nv / step) * step;
+    nv = +(o.wrap ? min + ((((nv - min) % (max + step - min)) + (max + step - min)) % (max + step - min)) : clamp(nv, min, max)).toFixed(6); // wrap: 360° → 0°
     if (!before) { before = snapshot(); startV = v; }
     if (nv !== v) { v = nv; o.apply(v); persist(); broadcastState(); }
     input.value = fmt(v);
+    extra?.update?.(v);
   };
   const finish = () => {
     if (before && v !== startV) pushUndo(before);
@@ -1060,6 +1064,8 @@ function scrubField(o) {
     e.stopPropagation();
   });
   input.addEventListener('blur', () => { parse(); if (before) finish(); });
+  if (o.extra) { extra = o.extra({ set, finish, input }); extra.update?.(v); wrap.append(extra); }
+  if (presetBtn) wrap.append(presetBtn);
 
   presetBtn?.addEventListener('click', (e) => {
     if (input.disabled) return;
@@ -1067,7 +1073,7 @@ function scrubField(o) {
     if (menuForId === id) { closeMenu(); return; }
     const r = e.currentTarget.getBoundingClientRect();
     openMenu(r.left, r.bottom + 4, id, o.presets.map((p) => ({
-      label: fmt(p), checked: Math.abs(p - v) < 1e-9, action: () => { set(p); finish(); },
+      label: o.presetLabel ? o.presetLabel(p) : fmt(p), checked: Math.abs(p - v) < 1e-9, action: () => { set(p); finish(); },
     })));
   });
   return wrap;
@@ -1084,6 +1090,42 @@ document.addEventListener('click', (e) => {
 });
 const pctField = (label, value, apply, min = 0, hint = '') => scrubField({
   label, value, hint, min, max: 1, step: 0.01, scale: 100, unit: '%', presets: PCT_PRESETS.filter((p) => p >= min), apply,
+});
+
+/** Direction (degrees, 0 = up, 90 = right, as in CSS) with a dial inside the field: drag the dial to aim
+ *  (snaps to 15°, Shift for 1°), drag the label or type for exact values, ▾ for the eight compass directions. */
+const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+const angleField = (label, value, apply, hint = '') => scrubField({
+  label, value, hint, min: 0, max: 359, step: 1, unit: '°', wrap: true, apply,
+  presets: [0, 45, 90, 135, 180, 225, 270, 315], presetLabel: (a) => `${ARROWS[a / 45]}  ${a}°`,
+  extra: ({ set, finish, input }) => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '-10 -10 20 20');
+    svg.setAttribute('class', 'dial');
+    svg.innerHTML = '<circle r="8.5"/><g><line y1="2" y2="-6.5"/><path d="M-2.6 -4.2 L0 -7.4 L2.6 -4.2"/></g>';
+    const hand = svg.querySelector('g');
+    let dragging = false;
+    const aim = (e) => {
+      const r = svg.getBoundingClientRect();
+      const a = (Math.atan2(e.clientX - (r.left + r.width / 2), -(e.clientY - (r.top + r.height / 2))) * 180) / Math.PI;
+      const snap = e.shiftKey ? 1 : 15;
+      set(Math.round(a / snap) * snap);
+    };
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || input.disabled) return;
+      e.preventDefault();
+      svg.setPointerCapture(e.pointerId);
+      dragging = true;
+      aim(e);
+    });
+    svg.addEventListener('pointermove', (e) => { if (dragging) aim(e); });
+    const end = () => { if (!dragging) return; dragging = false; finish(); };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    svg.update = (a) => hand.setAttribute('transform', `rotate(${a})`);
+    return svg;
+  },
 });
 
 function syncControls() {
@@ -1697,6 +1739,8 @@ function renderGroupEditor() {
       usedBy('width', scrubField({ label: 'Line Width', hint: 'Thickness of the lines, in pixels on a 1080p output (scales with the projector resolution).', value: g.border, min: 1, max: 40, step: 1, unit: 'px', presets: [1, 2, 4, 8, 16], apply: (v) => { g.border = v; } })),
       effect?.uses?.includes('tail') ? scrubField({ label: 'Tail', hint: 'Length of the light\'s tail, as a share of the shape\'s outline.', value: g.tail ?? 0.35, min: 0.05, max: 0.95, step: 0.01, scale: 100, unit: '%', presets: [0.1, 0.25, 0.5, 0.75, 0.95], apply: (v) => { g.tail = v; } }) : null,
     ),
+    effect?.uses?.includes('angle') ? pair(angleField('Direction', g.angle ?? 135, (v) => { g.angle = v; },
+      `Where the ${g.effect === 'gradient' ? 'gradient drifts' : 'stripes move'} to, as seen on the output: 0° up, 90° right, 180° down, 270° left. Drag the dial to aim (snaps to 15°, Shift for 1°).`)) : null,
     effect?.uses?.includes('direction') ? pair(Object.assign(field('Direction', liveField(el('select', {},
       [['cw', '↻ Clockwise'], ['ccw', '↺ Counterclockwise']].map(([v, name]) => el('option', { value: v, selected: v === (g.direction || 'cw') }, name))),
       (i) => { g.direction = i.value; })), { title: 'Which way the light runs around each shape, as seen on the wall.' })) : null,
@@ -1870,8 +1914,22 @@ function tickSlideshow() {
   // Progress on the scene that is showing (fills while it is held)
   const row = document.querySelector('#scene-list .row.active');
   if (row) {
+    if (!row.classList.contains('playing')) revealRow(row); // a new scene: keep it in view to follow the show
     row.classList.add('playing');
     row.style.setProperty('--p', `${clamp(1 - (slideshow.due - t) / hold, 0, 1) * 100}%`);
+  }
+}
+
+/** Scroll the list that holds `row` just enough to show it (only if it is out of view). Scrolls that
+ *  list only: scrollIntoView would also shift the panels around it. */
+function revealRow(row) {
+  for (let box = row.parentElement; box; box = box.parentElement) {
+    const o = getComputedStyle(box).overflowY;
+    if ((o !== 'auto' && o !== 'scroll') || box.scrollHeight <= box.clientHeight) continue;
+    const r = row.getBoundingClientRect(), b = box.getBoundingClientRect(), pad = 6;
+    const dy = r.top < b.top + pad ? r.top - b.top - pad : r.bottom > b.bottom - pad ? r.bottom - b.bottom + pad : 0;
+    if (dy) box.scrollBy({ top: dy, behavior: 'smooth' });
+    return;
   }
 }
 

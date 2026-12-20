@@ -19,14 +19,14 @@ export const BLEND_MODES = [
 export const EFFECTS = [
   { id: 'solid', code: 0, name: 'Solid', desc: 'Static fill with color A.', uses: ['A'] },
   { id: 'border', code: 13, name: 'Outline', desc: 'Static border in color A; the inside stays transparent.', uses: ['A', 'width'] },
-  { id: 'gradient', code: 1, name: 'Gradient', desc: 'A→B gradient drifting across the surface.', uses: ['A', 'B', 'speed'] },
+  { id: 'gradient', code: 1, name: 'Gradient', desc: 'A→B gradient drifting across the surface; Direction sets where it drifts to.', uses: ['A', 'B', 'speed', 'angle'] },
   { id: 'pulse', code: 2, name: 'Pulse', desc: 'Flash on every beat, then decay.', uses: ['A', 'speed'] },
   { id: 'strobe', code: 3, name: 'Strobe', desc: 'Hard on/off on the beat. Raise speed for 8ths/16ths.', uses: ['A', 'speed'] },
   { id: 'scan', code: 4, name: 'Scan Line', desc: 'Bar sweeping top→bottom, follows perspective.', uses: ['A', 'B', 'speed'] },
   { id: 'outline', code: 5, name: 'Outline Glow', desc: 'Glowing border breathing with the beat.', uses: ['A', 'speed', 'width'] },
   { id: 'tracer', code: 6, name: 'Edge Tracer', desc: 'A light running around the edges; its tail fades from A to B.', uses: ['A', 'B', 'speed', 'width', 'tail', 'direction'] },
   { id: 'rainbow', code: 7, name: 'Rainbow', desc: 'Hue cycle across the surface.', uses: ['speed'] },
-  { id: 'stripes', code: 8, name: 'Stripes', desc: 'Moving diagonal A/B stripes.', uses: ['A', 'B', 'speed'] },
+  { id: 'stripes', code: 8, name: 'Stripes', desc: 'Moving A/B stripes; Direction sets where they move to.', uses: ['A', 'B', 'speed', 'angle'] },
   { id: 'rings', code: 9, name: 'Rings', desc: 'Ring expanding from the center on each beat.', uses: ['A', 'B', 'speed'] },
   { id: 'alternate', code: 10, name: 'Alternate A/B', desc: 'Switch between A and B every beat.', uses: ['A', 'B', 'speed'] },
   { id: 'chase', code: 11, name: 'Chase', desc: 'Shapes in the group light up in A one after another, fading to B; the others show B (set B to black for dark gaps).', uses: ['A', 'B', 'speed'] },
@@ -80,6 +80,7 @@ uniform float uAspect;  // target aspect / video aspect
 uniform int uVideoFx;   // beat effect on video: 0 none, 1 pulse, 2 strobe
 uniform float uFxDepth; // how far the beat effect darkens the video (0..1)
 uniform float uTail;    // edge tracer: tail length as a fraction of the perimeter
+uniform vec2 uWave;     // stripes, gradient: uv → stripe phase (direction and density, as seen on the output)
 uniform bool uReverse;  // edge tracer: run against the corner order (to get the chosen direction on the wall)
 
 const float TAU = 6.2831853;
@@ -135,7 +136,7 @@ void main() {
   if (uEffect == 0) {            // solid
     col = uColA;
   } else if (uEffect == 1) {     // gradient
-    float g = 0.5 + 0.5 * sin((uv.x + uv.y) * 3.14159 - b * TAU * 0.25);
+    float g = 0.5 + 0.5 * sin(dot(uv, uWave) * TAU / 8.0 - b * TAU * 0.25); // one wave per 8 stripes, as before
     col = mix(uColA, uColB, g);
   } else if (uEffect == 2) {     // pulse
     col = uColA * pow(1.0 - ph, 3.0);
@@ -161,7 +162,7 @@ void main() {
   } else if (uEffect == 7) {     // rainbow
     col = hsv2rgb(vec3(fract(uv.x * 0.5 + uv.y * 0.5 + b * 0.125 + uSeed), 0.85, 1.0));
   } else if (uEffect == 8) {     // stripes
-    float s = smoothstep(0.45, 0.55, abs(fract((uv.x + uv.y) * 4.0 - b * 0.5) - 0.5) * 2.0);
+    float s = smoothstep(0.45, 0.55, abs(fract(dot(uv, uWave) - b * 0.5) - 0.5) * 2.0);
     col = mix(uColB, uColA, s);
   } else if (uEffect == 9) {     // rings
     float r = length(uv - 0.5) * 1.4142;

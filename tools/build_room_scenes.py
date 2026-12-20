@@ -26,10 +26,10 @@ DST = os.path.expanduser(sys.argv[2] if len(sys.argv) > 2 else '~/Downloads/proj
 p = json.load(open(SRC))
 
 LOOK_KEYS = ['effect', 'colorA', 'colorB', 'speed', 'intensity', 'audio', 'border', 'hidden', 'media', 'fit', 'span',
-             'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand', 'direction', 'image', 'randomEvery']
+             'videoFx', 'fxDepth', 'tail', 'blend', 'opacity', 'audioBand', 'direction', 'image', 'randomEvery', 'angle']
 DEFAULTS = dict(effect='solid', colorA='#ffffff', colorB='#000000', speed=1, intensity=1, audio=0, border=6, hidden=False,
                 audioBand='off', blend='normal', opacity=1, media=None, image=None, fit='cover', span='shape',
-                videoFx='none', fxDepth=0.8, tail=0.35, direction='cw', randomEvery=8)
+                videoFx='none', fxDepth=0.8, tail=0.35, direction='cw', randomEvery=8, angle=135)
 rnd = random.Random(7)
 def nid(prefix): return prefix + ''.join(rnd.choice(string.ascii_lowercase + string.digits) for _ in range(7))
 

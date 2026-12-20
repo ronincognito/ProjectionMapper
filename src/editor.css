@@ -434,3 +434,9 @@ button.switch[aria-checked="true"] i { transform: translateX(14px); background: 
 }
 .auto-info[hidden] { display: none; }
 #auto-status.ok { color: var(--ok); }
+/* Direction dial inside a value field: drag to aim */
+.scrub .dial { flex: none; width: 18px; height: 18px; margin: 0 2px 0 4px; cursor: grab; overflow: visible; }
+.scrub .dial circle { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.scrub .dial:hover circle { stroke: var(--muted); }
+.scrub .dial line, .scrub .dial path { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.inactive .scrub .dial { cursor: not-allowed; }
