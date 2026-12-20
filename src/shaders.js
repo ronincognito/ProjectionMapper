@@ -171,7 +171,10 @@ void main() {
   } else if (uEffect == 10) {    // alternate
     col = mod(floor(b), 2.0) < 1.0 ? uColA : uColB;
   } else if (uEffect == 11) {    // chase
-    bool on = abs(mod(floor(b), max(uGroupSize, 1.0)) - uIndex) < 0.5;
+    // Integer remainder: a float mod(x, 3.0) can come out as 3.0 instead of 0.0 on the GPU (1/3 isn't exact),
+    // and then the first shape of a 3-shape group never lit up.
+    int n = max(int(uGroupSize + 0.5), 1);
+    bool on = ((int(floor(b)) % n) + n) % n == int(uIndex + 0.5);
     col = on ? mix(uColB, uColA, pow(1.0 - ph, 1.5)) : uColB; // lit shape fades A → B; the others rest at B
   } else if (uEffect == 13) {    // static outline
     col = uColA * edge;
