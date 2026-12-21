@@ -259,8 +259,12 @@ input.name-edit {
 #scene-list .row.active .name { color: var(--accent); font-weight: 600; }
 button.scene-update { color: #fb923c; font-size: 13px; }
 button.scene-update:hover:not(:disabled) { color: #fdba74; }
-#group-title { display: block; }
-#group-title .title-name { text-transform: none; letter-spacing: normal; color: var(--text); font-size: 12px; }
+/* What the Properties panel shows: right-aligned, like the summary in a folded panel's header */
+#group-title { white-space: nowrap; }
+#group-title .title-name {
+  margin-left: auto; padding-left: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 400; color: var(--muted);
+}
 
 /* Options menu */
 .menu {

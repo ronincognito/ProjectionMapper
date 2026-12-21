@@ -9,7 +9,7 @@ import { now, beatsAt, retime } from './clock.js';
 import { AudioInput, AUDIO_BANDS } from './audio.js';
 import { BeatTracker } from './beat.js';
 import { channel } from './sync.js';
-import { MediaManager, putFile, getFile, cleanupFiles, listCameras, requestCameraAccess, listMediaFolder, VIDEO_EXT, IMAGE_EXT, folderUrl } from './media.js';
+import { MediaManager, putFile, getFile, cleanupFiles, mediaFolderName, listCameras, requestCameraAccess, listMediaFolder, VIDEO_EXT, IMAGE_EXT, folderUrl } from './media.js';
 import {
   defaultProject, normalizeProject, loadProject, saveProject,
   makeGroup, makeShape, quadAt, newId, SPEEDS, LOOK_KEYS, PHOTO_DEFAULTS,
@@ -1257,12 +1257,43 @@ function closeMenu() {
   document.querySelectorAll('.more.open, #canvas-menu.open').forEach((b) => b.classList.remove('open'));
 }
 
+// ---- Copy / Paste Properties: a group's whole look (effect, colors, mix, audio, video/photo source),
+// not its name, shapes or visibility. Kept in memory, so it can be pasted in another scene too.
+let copiedProps = null; // { from: group name, look }
+/** The groups the selection stands for: the selected shapes' groups, or the selected group. */
+function selectedGroups() {
+  const shapes = selShapes();
+  if (!shapes.length) return selGroup() ? [selGroup()] : [];
+  return state.groups.filter((g) => shapes.some((s) => s.group === g.id));
+}
+function copyProperties() {
+  const g = selShape() ? state.groups.find((x) => x.id === selShape().group) : selGroup();
+  if (!g) return;
+  const look = lookOf(g);
+  delete look.hidden; // visibility belongs to the scene
+  copiedProps = { from: g.name, look };
+  showToast(`Copied the properties of “${g.name}”`);
+}
+function pasteProperties() {
+  const targets = selectedGroups();
+  if (!copiedProps || !targets.length) return;
+  change(() => targets.forEach((g) => Object.assign(g, structuredClone(copiedProps.look))));
+  showToast(targets.length > 1 ? `Pasted the properties of “${copiedProps.from}” to ${targets.length} groups` : `Pasted the properties of “${copiedProps.from}” to “${targets[0].name}”`);
+}
+
 function selectionMenuItems() {
   const isGroup = !selShape();
   const many = selShapes().length > 1; // rename and reorder work on one item
+  const n = selectedGroups().length;
   return [
     { label: many ? `Duplicate ${selShapes().length} Shapes` : 'Duplicate', kbd: '⌘D', action: duplicateSelection },
     { label: 'Rename', kbd: '↩', action: renameSelection, disabled: many },
+    'sep',
+    { label: isGroup ? 'Copy Properties' : 'Copy Group Properties', kbd: '⌥⌘C', action: copyProperties },
+    {
+      label: copiedProps ? `Paste Properties from “${copiedProps.from}”${n > 1 ? ` to ${n} Groups` : ''}` : 'Paste Properties',
+      kbd: '⌥⌘V', action: pasteProperties, disabled: !copiedProps,
+    },
     'sep',
     { label: 'Bring to Front', kbd: '⌥⌘]', action: () => reorderSelection('front'), disabled: many || selectionAt('front') },
     { label: 'Send to Back', kbd: '⌥⌘[', action: () => reorderSelection('back'), disabled: many || selectionAt('back') },
@@ -1407,9 +1438,10 @@ function renderLayers() {
     },
     el('button', {
       class: `twisty${isOpen ? ' open' : ''}`,
-      title: isOpen ? 'Collapse' : 'Expand',
+      title: `${isOpen ? 'Collapse' : 'Expand'} (⌥-click: ${isOpen ? 'collapse' : 'expand'} all groups)`,
       draggable: false,
-      onclick: (e) => { e.stopPropagation(); setCollapsed(g.id, isOpen); renderLayers(); },
+      // ⌥-click: every group follows this one (like the Finder's ⌥-click on a disclosure triangle)
+      onclick: (e) => { e.stopPropagation(); (e.altKey ? state.groups : [g]).forEach((x) => setCollapsed(x.id, isOpen)); renderLayers(); },
       ondblclick: (e) => e.stopPropagation(),
       innerHTML: '<svg viewBox="0 0 10 10" width="10" height="10"><path d="M3 1.5 8 5 3 8.5z" fill="currentColor"/></svg>',
     }),
@@ -1440,9 +1472,9 @@ function renderLayers() {
   const g = selGroup();
   const showProps = !!sel || groupFocused;
   $('#group-title').replaceChildren(...(photoSelected && state.refPhoto
-    ? ['Properties for ', el('span', { class: 'title-name' }, 'Reference Photo')]
+    ? ['Properties', el('span', { class: 'title-name' }, 'Reference Photo')]
     : showProps && !multiGroupSelection()
-      ? ['Properties for ', el('span', { class: 'title-name' }, g.name)]
+      ? ['Properties', el('span', { class: 'title-name', title: g.name }, g.name)]
       : ['Properties']));
 }
 
@@ -1498,12 +1530,16 @@ const SPANS = [['shape', 'Each Shape (Perspective)'], ['group', 'Across Group']]
 const VIDEO_FX = [['none', 'None'], ['pulse', 'Pulse'], ['strobe', 'Strobe']];
 const RANDOM_EVERY = [[0, 'Only at Scene Start'], [4, 'Every 4 Bars'], [8, 'Every 8 Bars'], [16, 'Every 16 Bars'], [32, 'Every 32 Bars']];
 
+// A picked file that is also in the media/ folder is used from there (no copy in the browser): one place to keep it.
+const useFolderFile = (name) => showToast(`Using “${name}” from the media folder`);
 let videoTargetGroupId = null;
 $('#video-file').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   const g = state.groups.find((x) => x.id === videoTargetGroupId);
   if (!file || !g) return;
+  const inFolder = await mediaFolderName(file);
+  if (inFolder) { useFolderFile(inFolder); change(() => { g.media = { type: 'folder', name: inFolder }; }); return; }
   const id = newId('m');
   try {
     await putFile(id, file); // stored before the state change, so the output window can load it
@@ -1521,6 +1557,8 @@ $('#image-file').addEventListener('change', async (e) => {
   e.target.value = '';
   const g = state.groups.find((x) => x.id === imageTargetGroupId);
   if (!file || !g) return;
+  const inFolder = await mediaFolderName(file);
+  if (inFolder) { useFolderFile(inFolder); change(() => { g.image = { type: 'folder', name: inFolder }; }); return; }
   const id = newId('m');
   try {
     await putFile(id, file);
@@ -2350,6 +2388,9 @@ window.addEventListener('keydown', (e) => {
   if (mod && k.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (menuEl && k === 'Escape') { closeMenu(); return; }
   if (mod && k.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); return; }
+  // ⌥⌘C / ⌥⌘V: copy / paste properties (e.code, because ⌥ changes e.key on a Mac keyboard)
+  if (mod && e.altKey && e.code === 'KeyC') { e.preventDefault(); copyProperties(); return; }
+  if (mod && e.altKey && e.code === 'KeyV') { e.preventDefault(); pasteProperties(); return; }
   // ⌥⌘] / ⌥⌘[ (e.code, because ⌥ changes e.key on a Mac keyboard)
   if (mod && e.altKey && e.code === 'BracketRight') { e.preventDefault(); reorderSelection('front'); return; }
   if (mod && e.altKey && e.code === 'BracketLeft') { e.preventDefault(); reorderSelection('back'); return; }

@@ -155,6 +155,7 @@ Effects belong to **groups**, not to single shapes: every shape in a group shows
    - **Colors A and B**, **Speed** (in beats, so effects follow the tempo), **Line Width** and **Tail** where the effect uses them. For Edge Tracer, **Direction** sets which way the light runs around each shape on the wall: clockwise or counterclockwise, however the shape was drawn. For Stripes, Gradient and Rainbow, **Direction** is where the pattern moves to, as seen on the wall (0° up, 90° right): drag the little dial (it snaps to 15°, Shift for 1°), type a value, or pick a compass direction from **▾**. For Rings, **Direction** is **Outward** (each ring grows out of the center) or **Inward** (it starts at the edge on the beat and closes in).
    - **Mix:** **Brightness** sets how bright the group is. **Blend** sets how it combines with the groups below it (Add for overlapping light, Multiply as a colour filter), and **Opacity** how much of them shows through.
    - **Audio:** see section 12.
+   - **Copy Properties** / **Paste Properties** (in a group's **⋯** menu or right-click, or **⌥⌘C** / **⌥⌘V**) copy everything in this panel from one group to another, including its video or photo, but not its name, shapes or visibility. Paste goes to the selected group, or to the groups of all selected shapes (with **⌘A**, to every visible group). It also works across scenes, and **⌘Z** undoes it.
 
    ![The Properties panel for the Door group: Effect section with Style Edge Tracer, colors A and B, Speed, Line Width and Tail, and Direction Clockwise; Mix section with Brightness, then Blend and Opacity on one row; Audio section with React To Bass and Amount 75% on one row.](guide/properties.png)
 
@@ -247,7 +248,10 @@ Each band adapts to the loudness of the song by itself, so this works for quiet 
 | **⇧-drag**, **arrows** | Fine adjustment, nudge 1 px (⇧ 10 px) |
 | **⌘-drag** | Move without snapping |
 | **⌘D** / **⌫** / **⌘Z** | Duplicate / delete / undo |
+| **⌥⌘C** / **⌥⌘V** | Copy / paste a group's properties |
+| **⌥-click** a group's ▸ | Expand / collapse all groups |
 | **1–9** | Recall scene |
+| **←** / **→**, **Page Up** / **Page Down** | Previous / next scene |
 | **T** / **R** | Tap tempo / downbeat now |
 | **F** (in the output window) | Fullscreen |
 
