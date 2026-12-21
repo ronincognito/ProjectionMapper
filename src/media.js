@@ -76,6 +76,18 @@ export async function listMediaFolder() {
   } catch { return []; }
 }
 
+/** The media/ folder's name for a picked file when that folder holds the same file (same name and size),
+ *  else null. The browser doesn't say where a picked file came from, so name + size is the test. */
+export async function mediaFolderName(file) {
+  const want = file.name.normalize('NFC'); // macOS may hand out names in either Unicode form
+  const name = (await listMediaFolder()).find((n) => n.normalize('NFC') === want);
+  if (!name) return null;
+  try {
+    const r = await fetch(folderUrl(name), { method: 'HEAD', cache: 'no-store' });
+    return r.ok && Number(r.headers.get('Content-Length')) === file.size ? name : null;
+  } catch { return null; }
+}
+
 /** A stored file's contents, else the file with the same name from the media/ folder. */
 async function fileOrFolder(m, kind) {
   if (m.type === 'file') {
