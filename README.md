@@ -30,7 +30,7 @@ New here? The **[Getting started guide](docs/GETTING-STARTED.md)** walks through
    - **The Mac's own sound** (Spotify, a browser, any app) instead of a microphone: install the free [BlackHole](https://github.com/ExistentialAudio/BlackHole) (2ch) virtual audio device. In *Audio MIDI Setup*, create a *Multi-Output Device* with your speakers and BlackHole, and select it as the sound output. Then choose BlackHole as the *Audio Input* in the Tempo & Audio panel. You hear the music as usual and the app gets a clean copy, without room noise.
 6. Save **scenes** (a snapshot of every group's look and of which shapes are shown) and recall them with keys 1–9. Drag scenes in the list to reorder them (the keys and the slideshow follow the order). Scene changes crossfade; set the time (or Cut) with *Fade* in the Slideshow panel. **▶ Play** runs a slideshow through the scenes, starting with the current one; *Duration* (4 s to 5 min) sets how long each scene stays. The ⏮ / ⏭ buttons, ← / → (with nothing selected) and Page Up / Page Down (also a presenter remote) go to the previous / next scene, all of them, not only 1–9; during a slideshow it keeps playing from there. Clicking in Layers, the scene list or on the stage, or pressing 1–9, stops it. Edits to a scene show a ⤓ icon until you store them; if you switch scenes first, the edits stay with that scene until you store or revert them. *Discard Unsaved Changes* in a scene's menu undoes those edits; with *Auto-update Scenes* on, *Restore Previous Look* undoes the scene's latest editing visit instead.
 7. Click the header of Scenes, Slideshow, Tempo & Audio or Output to fold that panel down to its header (remembered per browser). A folded header shows a summary: the current scene, the slideshow countdown, BPM with the beat dots, and the output state.
-8. The project autosaves to localStorage. Use **Export** to save it as a JSON file.
+8. The project autosaves to localStorage. **Export** saves it as *Project Only (.json)*, or as *Project with Media (.zip)*: the project plus every media file it uses (with *Random*, all photos or videos in the media folder), written by the local server straight to Downloads. **Import…** takes either; a zip's media go into `media/` (a file that is there already is not copied again; a different file with the same name gets a numbered name like `clip (2).mp4`, and the project is adjusted).
 
 ## Structure
 
@@ -45,7 +45,8 @@ New here? The **[Getting started guide](docs/GETTING-STARTED.md)** walks through
 | `src/onset-worklet.js`, `src/beat.js` | Onset detection (audio worklet) and the beat tracker for Auto Tempo. |
 | `src/sync.js` | BroadcastChannel messaging between editor and output. |
 | `src/project.js` | Project model, defaults and persistence. |
-| `src/media.js` | Video and photo sources: files in IndexedDB, cameras via getUserMedia; one MediaManager per window. |
+| `src/media.js` | Video and photo sources: the media folder, files in IndexedDB, cameras via getUserMedia; one MediaManager per window. |
+| `serve.py` | Local server: no-cache static files, plus saving into `media/` and the zip export / import. |
 | `src/testpattern.js` | Projector test pattern (grid, circle, corner markers, resolution). |
 | `src/photo.js` | Reference photo: decoding, and finding the test pattern's corners in the photo. |
 
@@ -54,7 +55,8 @@ How it works: each shape is drawn as its bounding box. The fragment shader tests
 ## Video notes
 
 - **Media folder:** put videos and photos in the `media/` folder next to `index.html` (kept out of Git). They appear under *Media Folder* in the Source / Image menus and play straight from there, without a file dialog. Only files directly in `media/` are listed, not subfolders.
-- Files chosen with *Choose … File…* are stored in the browser (IndexedDB), not in the exported JSON, unless the same file (same name and size) is in `media/`: then the group simply uses it from there, without a copy. When such a file is missing (another computer or browser, or after importing a project), the app looks for a file with the same name in `media/` (also for the reference photo); otherwise choose it again.
+- Files chosen with *Choose … File…* are copied into `media/` and used from there. A file that is there already (same name and size) is not copied again. A different file with the same name gets a numbered name (`clip (2).mp4`); nothing in the folder is overwritten. The local server does the writing, and only for the app's own page. If it can't (an older `serve.py` still running: restart `run.sh`), the file is stored in the browser (IndexedDB) instead, as older versions did. *Move Stored Media to Media Folder* in the settings menu moves such files (and copies the reference photo) into `media/`.
+- A stored file that is missing (another computer or browser, or after importing a project) is looked up by its name in `media/` (also the reference photo); otherwise choose it again.
 - The editor preview and the output window each play their own copy, so a file video can drift slightly between the two. The projector output is what counts.
 - Cameras: if Chrome asks for camera permission again in the output window, allow it there (choose "Allow on every visit" to avoid this).
 

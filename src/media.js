@@ -4,6 +4,8 @@
 //               | { type: 'camera', deviceId, label } → live camera / capture device
 //   group.image = { type: 'file',   id, name }        → image file stored in IndexedDB (Photo effect)
 //   either one  = { type: 'folder', name }            → file in the app's media/ folder, read from the local server
+//                                                       (picked files are copied there by serve.py; 'file' is for older projects
+//                                                       and for when the folder can't be written)
 //   group.image / group.media = { type: 'random' }    → a random photo / video from the media/ folder (never the
 //                                                       reference photo): a new one at each scene start and every `randomEvery` bars
 //
@@ -76,17 +78,48 @@ export async function listMediaFolder() {
   } catch { return []; }
 }
 
-/** The media/ folder's name for a picked file when that folder holds the same file (same name and size),
- *  else null. The browser doesn't say where a picked file came from, so name + size is the test. */
+/** The media/ folder's name for a picked file when that folder holds the same file (same name and size,
+ *  or a numbered copy like "clip (2).mp4" made when the name was taken), else null.
+ *  The browser doesn't say where a picked file came from, so name + size is the test. */
 export async function mediaFolderName(file) {
   const want = file.name.normalize('NFC'); // macOS may hand out names in either Unicode form
-  const name = (await listMediaFolder()).find((n) => n.normalize('NFC') === want);
-  if (!name) return null;
-  try {
-    const r = await fetch(folderUrl(name), { method: 'HEAD', cache: 'no-store' });
-    return r.ok && Number(r.headers.get('Content-Length')) === file.size ? name : null;
-  } catch { return null; }
+  const dot = want.lastIndexOf('.');
+  const [stem, ext] = dot > 0 ? [want.slice(0, dot), want.slice(dot)] : [want, ''];
+  const isCopy = (n) => n === want || (n.startsWith(`${stem} (`) && n.endsWith(`)${ext}`) && /^\d+$/.test(n.slice(stem.length + 2, n.length - ext.length - 1)));
+  for (const name of (await listMediaFolder()).filter((n) => isCopy(n.normalize('NFC')))) {
+    try {
+      const r = await fetch(folderUrl(name), { method: 'HEAD', cache: 'no-store' });
+      if (r.ok && Number(r.headers.get('Content-Length')) === file.size) return name;
+    } catch { /* try the next */ }
+  }
+  return null;
 }
+
+// ---- Writing to the media/ folder (done by serve.py, for the app's own page only)
+const SERVER_HEADERS = { 'X-Projection-Mapper': '1' };
+async function serverCall(url, init) {
+  let r;
+  try { r = await fetch(url, { ...init, headers: { ...SERVER_HEADERS, ...init.headers } }); } catch { throw new Error('the local server is not running'); }
+  // An older serve.py (or python's plain http.server) doesn't know these requests.
+  if (r.status === 501 || r.status === 405 || (r.status === 404 && !(r.headers.get('Content-Type') || '').includes('json'))) {
+    throw new Error('the local server is out of date: stop it and start run.sh again');
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `server error ${r.status}`);
+  return data;
+}
+
+/** Save a file into the media/ folder; resolves to the name it got there (a new name like
+ *  "clip (2).mp4" when the name is taken: a file in the folder is never overwritten). */
+export async function saveToMediaFolder(blob, name) {
+  return (await serverCall(folderUrl(name), { method: 'PUT', body: blob })).name;
+}
+
+/** { count, bytes, missing } for media/ folder files to put in a zip export. */
+export const checkExport = (names) => serverCall('export-check', { method: 'POST', body: JSON.stringify(names) });
+
+/** Unpack a project zip: its media go into the media/ folder. Resolves to { project (JSON text), added, skipped, renamed }. */
+export const importZip = (file) => serverCall('import-zip', { method: 'POST', body: file });
 
 /** A stored file's contents, else the file with the same name from the media/ folder. */
 async function fileOrFolder(m, kind) {

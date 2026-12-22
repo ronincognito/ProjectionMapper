@@ -27,7 +27,7 @@ The app runs in Chrome from a small local web server. It installs nothing on you
    This starts the server on `http://127.0.0.1:8765` and opens Chrome. Python 3 comes with macOS; if `run.sh` asks to install the command line tools, accept.
 3. Keep the terminal window open while you work. Close it, or press Ctrl+C, to stop the server.
 
-Your project saves automatically in the browser. Use **Export** in the top bar now and then to keep a copy as a file. **Import…** loads it again, also on another computer.
+Your project saves automatically in the browser. Use **Export** in the top bar now and then to keep a copy as a file: *Project Only (.json)*, or *Project with Media (.zip)*, which also holds every video and photo the project uses. That one zip is all you need to move your setup to another computer. **Import…** loads either; the media in a zip go into the `media` folder.
 
 ### The editor at a glance
 
@@ -35,8 +35,8 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 
 | | Area | What it's for |
 |---|---|---|
-| 1 | **Toolbar** | Add shapes (quad, circle, triangle, polygon), zoom the stage, and the **settings menu** (shape names, snapping, scene auto-update, reference photo). |
-| 2 | **Project** | Undo and redo, start a **New** project, **Import…** and **Export** project files. |
+| 1 | **Toolbar** | Add shapes (quad, circle, triangle, polygon), zoom the stage, and the **settings menu** (shape names, snapping, scene auto-update, reference photo, moving stored media to the media folder). |
+| 2 | **Project** | Undo and redo, start a **New** project, **Import…** and **Export** project files (with or without media). |
 | 3 | **Layers** | All groups with their shapes, plus the reference photo. Select, rename, reorder (drag), regroup and hide (eye icon). Higher in the list is drawn on top. |
 | 4 | **Scenes** | Saved looks of the whole show. Click a scene or press 1–9 to recall it; **+ Scene** saves the current look. |
 | 5 | **Slideshow** | Plays the scenes in order: **Play**, previous / next scene (⏮ ⏭), how long each scene stays (*Duration*), and the *Fade* between scenes. |
@@ -170,7 +170,9 @@ Number fields work like a slider: **drag the label** to change the value (⇧ fo
 
 **Random photo or video:** choose *⚄ Random (Media Folder)* as the image (Photo) or source (Video), and the group shows a random photo or video from the media folder. It picks a new one each time the scene starts, and with *New Photo* / *New Video* also every 4, 8, 16 or 32 bars, crossfading on the bar line. A random video starts from its beginning; the next one is loaded ahead (paused), so the change is smooth. The reference photo is never picked, nor any file whose name starts with "reference". The editor and the projector always show the same one.
 
-**The media folder.** Keep your videos and photos in the `media` folder inside the app's folder. They are listed under *Media Folder* in the Source and Image menus, so you pick them without a file dialog (which can make the projector drop out of fullscreen). Files you choose with *Choose … File…* from elsewhere are stored in the browser. When a project is imported on another computer or in another browser, those files are missing there: the app then looks for a file with the same name in the `media` folder and uses it. This also works for the reference photo. Only files directly in `media` are listed, not those in subfolders.
+**The media folder.** Keep your videos and photos in the `media` folder inside the app's folder. They are listed under *Media Folder* in the Source and Image menus, so you pick them without a file dialog (which can make the projector drop out of fullscreen). Files you choose with *Choose … File…* from elsewhere are copied into the `media` folder, so all your media end up in one place. If the folder already has a file with that name, the app uses it when it's the same file (same size), and otherwise saves yours as e.g. `clip (2).mp4`; it never overwrites anything. Only files directly in `media` are listed, not those in subfolders.
+
+Older projects may still have files stored in the browser. **Move Stored Media to Media Folder** in the settings menu moves them into the folder. When a project is imported elsewhere and such a file is missing, the app looks for a file with the same name in the `media` folder (also for the reference photo).
 
 ## 10. Create scenes
 

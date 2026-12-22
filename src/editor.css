@@ -117,7 +117,7 @@ kbd {
 .shape-tools { display: flex; align-items: center; gap: 4px; padding-left: 12px; align-self: stretch; border-left: 1px solid var(--line); }
 .zoom-tools { display: flex; align-items: center; gap: 2px; margin-left: 10px; padding-left: 10px; height: 24px; border-left: 1px solid var(--line); }
 .canvas-tools { display: flex; align-items: center; margin-left: 10px; padding-left: 10px; height: 24px; border-left: 1px solid var(--line); }
-#canvas-menu.open { color: var(--text); background: var(--panel-2, #2a2e37); }
+#canvas-menu.open, #export.open { color: var(--text); background: var(--panel-2, #2a2e37); }
 .menu-item .check { width: 14px; flex: none; margin-right: -10px; color: var(--accent); }
 .menu-item .check + span { flex: 1; } /* label left-aligned next to the checkmark column */
 .zoom-label {

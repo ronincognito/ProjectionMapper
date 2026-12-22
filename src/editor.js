@@ -9,7 +9,7 @@ import { now, beatsAt, retime } from './clock.js';
 import { AudioInput, AUDIO_BANDS } from './audio.js';
 import { BeatTracker } from './beat.js';
 import { channel } from './sync.js';
-import { MediaManager, putFile, getFile, cleanupFiles, mediaFolderName, listCameras, requestCameraAccess, listMediaFolder, VIDEO_EXT, IMAGE_EXT, folderUrl } from './media.js';
+import { MediaManager, putFile, getFile, cleanupFiles, mediaFolderName, saveToMediaFolder, checkExport, importZip, listCameras, requestCameraAccess, listMediaFolder, VIDEO_EXT, IMAGE_EXT, folderUrl } from './media.js';
 import {
   defaultProject, normalizeProject, loadProject, saveProject,
   makeGroup, makeShape, quadAt, newId, SPEEDS, LOOK_KEYS, PHOTO_DEFAULTS,
@@ -1254,7 +1254,7 @@ function closeMenu() {
   menuEl?.remove();
   menuEl = null;
   menuForId = null;
-  document.querySelectorAll('.more.open, #canvas-menu.open').forEach((b) => b.classList.remove('open'));
+  document.querySelectorAll('.more.open, #canvas-menu.open, #export.open').forEach((b) => b.classList.remove('open'));
 }
 
 // ---- Copy / Paste Properties: a group's whole look (effect, colors, mix, audio, video/photo source),
@@ -1325,7 +1325,7 @@ function openMenu(x, y, forId, items = selectionMenuItems()) {
 
 // Close on any click outside the menu (the "…" buttons toggle it themselves).
 document.addEventListener('pointerdown', (e) => {
-  if (menuEl && !menuEl.contains(e.target) && !e.target.closest('.more, #canvas-menu, .scrub-presets')) closeMenu();
+  if (menuEl && !menuEl.contains(e.target) && !e.target.closest('.more, #canvas-menu, #export, .scrub-presets')) closeMenu();
 }, true);
 window.addEventListener('blur', closeMenu);
 
@@ -1530,43 +1530,49 @@ const SPANS = [['shape', 'Each Shape (Perspective)'], ['group', 'Across Group']]
 const VIDEO_FX = [['none', 'None'], ['pulse', 'Pulse'], ['strobe', 'Strobe']];
 const RANDOM_EVERY = [[0, 'Only at Scene Start'], [4, 'Every 4 Bars'], [8, 'Every 8 Bars'], [16, 'Every 16 Bars'], [32, 'Every 32 Bars']];
 
-// A picked file that is also in the media/ folder is used from there (no copy in the browser): one place to keep it.
-const useFolderFile = (name) => showToast(`Using “${name}” from the media folder`);
+// A picked file goes into the media/ folder (unless it is there already: same name and size), and the
+// group uses it from there: one place for all media, and a zip export takes it along. If the folder
+// can't be written (an old server), the file is stored in the browser instead, as before.
+async function pickedSource(file, kind) {
+  const inFolder = await mediaFolderName(file);
+  if (inFolder) { showToast(`Using “${inFolder}” from the media folder`); return { type: 'folder', name: inFolder }; }
+  try {
+    const name = await saveToMediaFolder(file, file.name);
+    refreshMediaFolder(true);
+    showToast(name === file.name ? `Copied “${name}” to the media folder`
+      : `Copied to the media folder as “${name}” (a different “${file.name}” is there already)`);
+    return { type: 'folder', name };
+  } catch (err) {
+    const id = newId('m');
+    try {
+      await putFile(id, file); // stored before the state change, so the output window can load it
+    } catch (err2) {
+      alert(`Could not store the ${kind}: ${err2.message}`);
+      return null;
+    }
+    showToast(`Stored in the browser: couldn't copy it to the media folder (${err.message})`);
+    return { type: 'file', id, name: file.name };
+  }
+}
 let videoTargetGroupId = null;
 $('#video-file').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   const g = state.groups.find((x) => x.id === videoTargetGroupId);
   if (!file || !g) return;
-  const inFolder = await mediaFolderName(file);
-  if (inFolder) { useFolderFile(inFolder); change(() => { g.media = { type: 'folder', name: inFolder }; }); return; }
-  const id = newId('m');
-  try {
-    await putFile(id, file); // stored before the state change, so the output window can load it
-  } catch (err) {
-    alert(`Could not store the video: ${err.message}`);
-    return;
-  }
-  change(() => { g.media = { type: 'file', id, name: file.name }; });
+  const m = await pickedSource(file, 'video');
+  if (m) change(() => { g.media = m; });
 });
 
-// Photo effect: an image file per group, stored like video files (IndexedDB, also read by the output window).
+// Photo effect: an image file per group, handled like video files.
 let imageTargetGroupId = null;
 $('#image-file').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   const g = state.groups.find((x) => x.id === imageTargetGroupId);
   if (!file || !g) return;
-  const inFolder = await mediaFolderName(file);
-  if (inFolder) { useFolderFile(inFolder); change(() => { g.image = { type: 'folder', name: inFolder }; }); return; }
-  const id = newId('m');
-  try {
-    await putFile(id, file);
-  } catch (err) {
-    alert(`Could not store the image: ${err.message}`);
-    return;
-  }
-  change(() => { g.image = { type: 'file', id, name: file.name }; });
+  const m = await pickedSource(file, 'image');
+  if (m) change(() => { g.image = m; });
 });
 
 // The media/ folder: its files are offered in the Source / Image menus (no file dialog needed).
@@ -2112,15 +2118,140 @@ channel.on((msg) => {
 });
 
 // ---------------------------------------------------------------- project files
-function exportProject() {
+// Export: the project alone (JSON), or a zip with the project and the media it uses (made by serve.py,
+// streamed straight to Downloads). Import takes either; a zip's media go into the media/ folder.
+function downloadJson() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const a = el('a', { href: URL.createObjectURL(blob), download: 'projection-map.json' });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+/** Every video / photo source in a project (live groups and all scenes) as [holder, key]. */
+function mediaRefs(s) {
+  const out = [];
+  const add = (o) => ['media', 'image'].forEach((k) => { if (o?.[k]) out.push([o, k]); });
+  s.groups.forEach(add);
+  s.scenes.forEach((sc) => Object.values(sc.groups || {}).forEach(add));
+  return out;
+}
+
+/** Files the project keeps in the browser (not in the media folder): [{ id, name, blob }]. */
+async function storedMedia() {
+  const ids = new Map();
+  for (const [o, k] of mediaRefs(state)) if (o[k].type === 'file') ids.set(o[k].id, o[k].name);
+  const list = [];
+  for (const [id, name] of ids) {
+    const blob = await getFile(id).catch(() => null);
+    if (blob) list.push({ id, name, blob }); // (missing ones are looked up by name in the media folder already)
+  }
+  return list;
+}
+
+/** Copy the files stored in the browser to the media folder and use them from there. Resolves to how many.
+ *  (The browser's copies are deleted at the next start, when nothing refers to them any more.) */
+async function moveStoredMedia(list) {
+  const names = new Map();
+  for (const f of list) names.set(f.id, (await mediaFolderName({ name: f.name, size: f.blob.size })) || await saveToMediaFolder(f.blob, f.name));
+  // The reference photo stays as it is, but gets a copy in the folder (where it can't be a random photo).
+  const ph = state.refPhoto;
+  const phBlob = ph?.id && await getFile(ph.id).catch(() => null);
+  const phName = phBlob && ((await mediaFolderName({ name: ph.name, size: phBlob.size })) || await saveToMediaFolder(phBlob, ph.name));
+  if (names.size || (phName && phName !== ph.name)) {
+    change((s) => {
+      for (const [o, k] of mediaRefs(s)) if (o[k].type === 'file' && names.has(o[k].id)) o[k] = { type: 'folder', name: names.get(o[k].id) };
+      if (phName && s.refPhoto) s.refPhoto.name = phName;
+    });
+  }
+  if (names.size || phName) refreshMediaFolder(true);
+  return names.size;
+}
+
+async function moveStoredMediaCommand() {
+  try {
+    const n = await moveStoredMedia(await storedMedia());
+    showToast(n ? `Moved ${n} file${n > 1 ? 's' : ''} from the browser to the media folder` : 'All media are in the media folder already');
+  } catch (err) {
+    alert(`Could not copy to the media folder: ${err.message}`);
+  }
+}
+
+/** Names of the media folder files the project uses (Random: all photos or all videos in the folder). */
+async function usedFolderNames() {
+  const names = new Set();
+  const folder = await listMediaFolder();
+  for (const [o, k] of mediaRefs(state)) {
+    const m = o[k];
+    if (m.type === 'folder' || m.type === 'file') names.add(m.name); // (a missing stored file is used by name from the folder)
+    else if (m.type === 'random') folder.filter((n) => (k === 'image' ? IMAGE_EXT : VIDEO_EXT).test(n)).forEach((n) => names.add(n));
+  }
+  if (state.refPhoto?.name) names.add(state.refPhoto.name);
+  return [...names];
+}
+
+const sizeText = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+
+async function exportZip() {
+  try {
+    const stored = await storedMedia();
+    const storedIds = new Set(stored.map((f) => f.id));
+    const folderNames = (await usedFolderNames()).filter((n) => !stored.some((f) => f.name === n && storedIds.has(f.id)));
+    const check = await checkExport(folderNames);
+    const count = check.count + stored.length;
+    const bytes = check.bytes + stored.reduce((t, f) => t + f.blob.size, 0);
+    let msg = `Export the project with ${count} media file${count === 1 ? '' : 's'} (${sizeText(bytes)}) as a zip?`;
+    if (stored.length) msg += `\n\n${stored.length} of them ${stored.length > 1 ? 'are' : 'is'} stored in the browser, and will be moved to the media folder first.`;
+    if (check.missing.length) {
+      const list = check.missing.slice(0, 6).join(', ') + (check.missing.length > 6 ? `, and ${check.missing.length - 6} more` : '');
+      msg += `\n\nNot in the media folder, so not in the zip: ${list}.`;
+    }
+    if (!confirm(msg)) return;
+    if (stored.length) await moveStoredMedia(stored);
+    const names = await usedFolderNames();
+    let frame = $('#download-frame');
+    if (!frame) { frame = el('iframe', { id: 'download-frame', name: 'download-frame', hidden: true }); document.body.append(frame); }
+    const form = el('form', { method: 'POST', action: 'export-zip', target: 'download-frame', hidden: true },
+      el('input', { type: 'hidden', name: 'project', value: JSON.stringify(state, null, 2) }),
+      el('input', { type: 'hidden', name: 'names', value: JSON.stringify(names) }),
+      el('input', { type: 'hidden', name: 'filename', value: 'projection-map.zip' }));
+    document.body.append(form);
+    form.submit();
+    form.remove();
+    showToast(`Exporting the project and ${names.length} media file${names.length === 1 ? '' : 's'} to your Downloads folder…`);
+  } catch (err) {
+    alert(`Could not export: ${err.message}`);
+  }
+}
+
+const exportBtn = $('#export');
+exportBtn.onclick = () => {
+  if (menuEl && menuForId === 'export') { closeMenu(); return; }
+  const r = exportBtn.getBoundingClientRect();
+  openMenu(r.left, r.bottom + 4, 'export', [
+    { label: 'Project Only (.json)', action: downloadJson },
+    { label: 'Project with Media (.zip)…', action: exportZip },
+  ]);
+  exportBtn.classList.add('open');
+};
+
 async function importProject(file) {
   try {
+    if (/\.zip$/i.test(file.name) || file.type.includes('zip')) {
+      showToast(`Importing “${file.name}”…`);
+      const r = await importZip(file);
+      const project = normalizeProject(JSON.parse(r.project));
+      // Media that had to get another name in the folder (a different file with that name was there).
+      const renamed = r.renamed || {};
+      for (const [o, k] of mediaRefs(project)) if (renamed[o[k].name]) o[k] = { ...o[k], name: renamed[o[k].name] };
+      if (project.refPhoto && renamed[project.refPhoto.name]) project.refPhoto.name = renamed[project.refPhoto.name];
+      replaceState(project);
+      refreshMediaFolder(true);
+      const added = r.added.length, had = r.skipped.length;
+      showToast(!added && !had ? 'Imported (the zip has no media)'
+        : !added ? `Imported. The media folder had all ${had} media file${had === 1 ? '' : 's'} already`
+          : `Imported. ${added} media file${added === 1 ? '' : 's'} added to the media folder${had ? `, ${had} ${had === 1 ? 'was' : 'were'} there already` : ''}`);
+      return;
+    }
     replaceState(normalizeProject(JSON.parse(await file.text())));
   } catch (err) {
     alert(`Could not import: ${err.message}`);
@@ -2163,7 +2294,6 @@ $('#tap').onclick = tap;
 $('#resync').onclick = resync;
 $('#undo').onclick = undo;
 $('#redo').onclick = redo;
-$('#export').onclick = exportProject;
 $('#import-btn').onclick = () => $('#import').click();
 $('#import').onchange = (e) => { if (e.target.files[0]) importProject(e.target.files[0]); e.target.value = ''; };
 $('#new-project').onclick = () => { if (confirm('Start a new project? (You can undo this.)')) replaceState(defaultProject()); };
@@ -2457,6 +2587,8 @@ const canvasMenuItems = () => [
   },
   'sep',
   { label: state.refPhoto ? 'Replace Reference Photo…' : 'Load Reference Photo…', action: pickPhoto },
+  'sep',
+  { label: 'Move Stored Media to Media Folder', action: moveStoredMediaCommand },
 ];
 const canvasBtn = $('#canvas-menu');
 canvasBtn.onclick = () => {
