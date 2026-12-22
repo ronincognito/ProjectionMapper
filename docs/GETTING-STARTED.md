@@ -35,7 +35,7 @@ Your project saves automatically in the browser. Use **Export** in the top bar n
 
 | | Area | What it's for |
 |---|---|---|
-| 1 | **Toolbar** | Add shapes (quad, circle, triangle, polygon), zoom the stage, and the **settings menu** (shape names, snapping, scene auto-update, reference photo, moving stored media to the media folder). |
+| 1 | **Toolbar** | Add shapes (quad, circle, triangle, polygon), zoom the stage, and the **settings menu** (shape names, snapping, scene auto-update, reference photo). |
 | 2 | **Project** | Undo and redo, start a **New** project, **Import…** and **Export** project files (with or without media). |
 | 3 | **Layers** | All groups with their shapes, plus the reference photo. Select, rename, reorder (drag), regroup and hide (eye icon). Higher in the list is drawn on top. |
 | 4 | **Scenes** | Saved looks of the whole show. Click a scene or press 1–9 to recall it; **+ Scene** saves the current look. |
@@ -172,7 +172,7 @@ Number fields work like a slider: **drag the label** to change the value (⇧ fo
 
 **The media folder.** Keep your videos and photos in the `media` folder inside the app's folder. They are listed under *Media Folder* in the Source and Image menus, so you pick them without a file dialog (which can make the projector drop out of fullscreen). Files you choose with *Choose … File…* from elsewhere are copied into the `media` folder, so all your media end up in one place. If the folder already has a file with that name, the app uses it when it's the same file (same size), and otherwise saves yours as e.g. `clip (2).mp4`; it never overwrites anything. Only files directly in `media` are listed, not those in subfolders.
 
-Older projects may still have files stored in the browser. **Move Stored Media to Media Folder** in the settings menu moves them into the folder. When a project is imported elsewhere and such a file is missing, the app looks for a file with the same name in the `media` folder (also for the reference photo).
+Older projects may still have files stored in the browser: the app moves them into the folder by itself when it starts. When a project is imported elsewhere and such a file is missing, the app looks for a file with the same name in the `media` folder (also for the reference photo).
 
 ## 10. Create scenes
 

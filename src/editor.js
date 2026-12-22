@@ -2149,31 +2149,24 @@ async function storedMedia() {
 }
 
 /** Copy the files stored in the browser to the media folder and use them from there. Resolves to how many.
- *  (The browser's copies are deleted at the next start, when nothing refers to them any more.) */
-async function moveStoredMedia(list) {
+ *  (Done at every start, and before a zip export. The browser's copies are deleted once nothing refers to them.) */
+async function moveStoredMedia(list, { history = true } = {}) {
   const names = new Map();
   for (const f of list) names.set(f.id, (await mediaFolderName({ name: f.name, size: f.blob.size })) || await saveToMediaFolder(f.blob, f.name));
-  // The reference photo stays as it is, but gets a copy in the folder (where it can't be a random photo).
+  // The reference photo stays as it is, but gets a copy in the folder, named "reference …"
+  // so it is never a random photo (also not after it was replaced by another one).
   const ph = state.refPhoto;
   const phBlob = ph?.id && await getFile(ph.id).catch(() => null);
-  const phName = phBlob && ((await mediaFolderName({ name: ph.name, size: phBlob.size })) || await saveToMediaFolder(phBlob, ph.name));
+  const refName = ph && (/^reference/i.test(ph.name) ? ph.name : `reference ${ph.name}`);
+  const phName = phBlob && ((await mediaFolderName({ name: refName, size: phBlob.size })) || await saveToMediaFolder(phBlob, refName));
   if (names.size || (phName && phName !== ph.name)) {
     change((s) => {
       for (const [o, k] of mediaRefs(s)) if (o[k].type === 'file' && names.has(o[k].id)) o[k] = { type: 'folder', name: names.get(o[k].id) };
       if (phName && s.refPhoto) s.refPhoto.name = phName;
-    });
+    }, { history });
   }
   if (names.size || phName) refreshMediaFolder(true);
   return names.size;
-}
-
-async function moveStoredMediaCommand() {
-  try {
-    const n = await moveStoredMedia(await storedMedia());
-    showToast(n ? `Moved ${n} file${n > 1 ? 's' : ''} from the browser to the media folder` : 'All media are in the media folder already');
-  } catch (err) {
-    alert(`Could not copy to the media folder: ${err.message}`);
-  }
 }
 
 /** Names of the media folder files the project uses (Random: all photos or all videos in the folder). */
@@ -2587,8 +2580,6 @@ const canvasMenuItems = () => [
   },
   'sep',
   { label: state.refPhoto ? 'Replace Reference Photo…' : 'Load Reference Photo…', action: pickPhoto },
-  'sep',
-  { label: 'Move Stored Media to Media Folder', action: moveStoredMediaCommand },
 ];
 const canvasBtn = $('#canvas-menu');
 canvasBtn.onclick = () => {
@@ -3090,7 +3081,17 @@ layoutStage();
 renderPanels();
 refreshCameras().then(renderGroupEditor);
 navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshCameras().then(renderGroupEditor));
-cleanupFiles(state).catch(() => {}); // drop stored videos nothing refers to any more
+// Media still stored in the browser (older projects, or picked while the folder couldn't be written)
+// move to the media folder; then the stored files nothing refers to any more are dropped.
+(async () => {
+  try {
+    const n = await moveStoredMedia(await storedMedia(), { history: false });
+    if (n) showToast(`Moved ${n} media file${n > 1 ? 's' : ''} stored in the browser to the media folder`);
+  } catch (err) {
+    showToast(`Media stored in the browser could not be moved to the media folder (${err.message})`);
+  }
+  await cleanupFiles(state).catch(() => {});
+})();
 broadcastState();
 broadcastView();
 requestAnimationFrame(frame);
