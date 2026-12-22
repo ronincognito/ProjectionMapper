@@ -2536,7 +2536,12 @@ window.addEventListener('keydown', (e) => {
     setView({ selectedVertex: e.shiftKey ? (vi <= 0 ? n - 1 : vi - 1) : (vi + 1) % n });
     return;
   }
-  if (k === 'Escape') { if (mode === 'draw') setMode('select'); else select(null); return; }
+  if (k === 'Escape') {
+    if (mode === 'draw') setMode('select');
+    else if (selShape() && view.selectedVertex >= 0) setView({ selectedVertex: -1 }); // corner editing → the whole shape again
+    else select(null);
+    return;
+  }
   if (k === 'Enter') { if (mode === 'draw') finishPolygon(); else renameSelection(); return; }
   if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); deleteSelection(); return; }
   if (/^[1-9]$/.test(k)) { stopSlideshow(); recallScene(+k - 1); return; }

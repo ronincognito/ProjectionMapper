@@ -128,7 +128,7 @@ Every surface you want to light (a wall, a door, a window, a painting, a box) ge
 3. Useful while drawing:
    - Corners **snap** to other shapes' corners and edges, so neighbouring surfaces share an edge without gaps. Hold **⌘** to place freely, or press **S** to turn snapping off.
    - **Double-click an edge** to add a corner, **⌥-click** a corner to remove it.
-   - **⇧-drag** for fine adjustment, **arrow keys** to nudge by 1 px (⇧ for 10 px), **Tab** to step through a shape's corners.
+   - **⇧-drag** for fine adjustment, **arrow keys** to nudge by 1 px (⇧ for 10 px), **Tab** to step through a shape's corners. **Esc** goes from a selected corner back to the whole shape (with its scale and rotate handles); press it again to deselect.
    - Select several shapes with **⇧-click** or by dragging across an empty area. Then move, rotate (round handle) or scale (box corners) them together.
    - **⌘D** duplicates, **⌫** deletes, **⌘Z** undoes.
 4. Give shapes recognisable names (double-click the name in Layers, or select it and press **↩**). Press **N** to show the names on the stage.
