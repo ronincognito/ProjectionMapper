@@ -82,6 +82,8 @@ uniform float uFxDepth; // how far the beat effect darkens the video (0..1)
 uniform float uTail;    // edge tracer: tail length as a fraction of the perimeter
 uniform vec2 uWave;     // stripes, gradient, rainbow: uv → stripe phase (direction and density, as seen on the output)
 uniform bool uReverse;  // edge tracer: run against the corner order (to get the chosen direction on the wall); rings: inward
+uniform bool uEllipse;  // the shape is the ellipse inside its 4 corners (not the polygon)
+uniform mat3 uShapeInvH; // output → the shape's own uv (for the ellipse; uInvH may span the whole group)
 
 const float TAU = 6.2831853;
 
@@ -110,8 +112,21 @@ void main() {
   float minD = 1e9;
   float perimPos = 0.0;
   float acc = 0.0;
+  float cover = 1.0; // ellipse: anti-aliased edge
+  if (uEllipse) {
+    // The unit circle in the shape's uv square, so it follows the corners (perspective included).
+    vec3 sh = uShapeInvH * vec3(vPos, 1.0);
+    vec2 e = (sh.xy / sh.z - 0.5) * 2.0;
+    float r = length(e);
+    float pxPerR = 1.0 / max(length(vec2(dFdx(r), dFdy(r))), 1e-6); // screen pixels per unit of r, here
+    minD = (1.0 - r) * pxPerR;           // distance to the edge in pixels (inside > 0)
+    cover = clamp(minD + 0.5, 0.0, 1.0);
+    inside = cover > 0.0 && sh.z > 0.0;
+    minD = abs(minD);                    // (outside: the distance too, for the calibration line)
+    perimPos = fract(atan(e.y, e.x) / TAU + 0.25); // 0 at the top, then the way the corners run
+  }
   for (int i = 0; i < MAX_VERTS; i++) {
-    if (i >= uCount) break;
+    if (i >= uCount || uEllipse) break;
     int j = (i + 1 == uCount) ? 0 : i + 1;
     vec2 a = uVerts[i] * uRes;
     vec2 b = uVerts[j] * uRes;
@@ -165,7 +180,7 @@ void main() {
     float s = smoothstep(0.45, 0.55, abs(fract(dot(uv, uWave) - b * 0.5) - 0.5) * 2.0);
     col = mix(uColB, uColA, s);
   } else if (uEffect == 9) {     // rings
-    float r = length(uv - 0.5) * 1.4142;
+    float r = length(uv - 0.5) * (uEllipse ? 2.0 : 1.4142); // 1 at the corners of a quad, at the edge of an ellipse
     float rr = uReverse ? 1.0 - ph : ph; // inward: starts at the edge on the beat and closes in
     col = uColA * smoothstep(0.08, 0.0, abs(r - rr)) * (1.0 - ph) + uColB * 0.05;
   } else if (uEffect == 10) {    // alternate
@@ -226,7 +241,7 @@ void main() {
     discard;
   }
 
-  vec4 o = vec4(col, alpha) * uOpacity; // premultiplied
+  vec4 o = vec4(col, alpha) * uOpacity * (uCalib > 0 && !inside ? 1.0 : cover); // premultiplied
   if (uBlend == 5) o.rgb += 1.0 - o.a;   // darken (MIN): uncovered parts must not darken anything
   outColor = o;
 }`;

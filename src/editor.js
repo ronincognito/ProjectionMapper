@@ -2,7 +2,7 @@
 // It is the single source of truth and pushes state to the output window.
 import { Renderer } from './renderer.js';
 import { EFFECTS, MAX_VERTS, BLEND_MODES } from './shaders.js';
-import { pointInPolygon, closestOnSegment, centroid, squareToQuad } from './geometry.js';
+import { pointInPolygon, closestOnSegment, centroid, squareToQuad, ellipseOutline, ellipseCorners } from './geometry.js';
 import { decodePhoto, detectCorners } from './photo.js';
 import { drawTestPattern } from './testpattern.js';
 import { now, beatsAt, retime } from './clock.js';
@@ -274,6 +274,9 @@ function pxDist(a, b) {
   return Math.hypot(ax - bx, ay - by);
 }
 
+/** The outline of a shape as a polygon: its corners, or points along its ellipse. */
+const outlineOf = (s) => (s.ellipse ? ellipseOutline(s.verts) : s.verts);
+
 function hitTest(p) {
   const visible = frontToBack();
   const order = visible.slice();
@@ -282,7 +285,7 @@ function hitTest(p) {
   for (const s of order) {
     for (let i = 0; i < s.verts.length; i++) if (pxDist(p, s.verts[i]) < 9) return { shape: s, vertex: i };
   }
-  for (const s of visible) if (pointInPolygon(p, s.verts)) return { shape: s, vertex: -1 };
+  for (const s of visible) if (pointInPolygon(p, outlineOf(s))) return { shape: s, vertex: -1 };
   return null;
 }
 
@@ -372,7 +375,7 @@ overlay.addEventListener('pointerdown', (e) => {
     return;
   }
   if (e.altKey && hit.vertex >= 0) {
-    if (hit.shape.verts.length > 3) change(() => hit.shape.verts.splice(hit.vertex, 1));
+    if (hit.shape.verts.length > 3 && !hit.shape.ellipse) change(() => hit.shape.verts.splice(hit.vertex, 1));
     select(hit.shape.id, -1);
     return;
   }
@@ -522,7 +525,7 @@ function finishBand(band) {
   if (Math.hypot(bx - ax, by - ay) < 4) { if (!band.additive) select(null); return; } // a click on empty space
   const r = { x0: Math.min(band.start[0], band.cur[0]), y0: Math.min(band.start[1], band.cur[1]),
     x1: Math.max(band.start[0], band.cur[0]), y1: Math.max(band.start[1], band.cur[1]) };
-  const hits = frontToBack().filter((sh) => polygonTouchesRect(sh.verts, r)).map((sh) => sh.id);
+  const hits = frontToBack().filter((sh) => polygonTouchesRect(outlineOf(sh), r)).map((sh) => sh.id);
   const ids = band.additive ? [...new Set([...selShapes().map((x) => x.id), ...hits])] : hits;
   if (ids.length) setSelection(ids); else select(null);
 }
@@ -554,9 +557,10 @@ function findSnap(exclude, points) {
   };
   for (const p of points) {
     for (const o of others) {
-      o.verts.forEach((v, i) => {
-        consider(p, v, pxDist(p, v), true);
-        const edge = closestOnSegment(p, v, o.verts[(i + 1) % o.verts.length]);
+      const line = outlineOf(o); // an ellipse: its curve (its corners are off the shape)
+      line.forEach((v, i) => {
+        if (!o.ellipse) consider(p, v, pxDist(p, v), true);
+        const edge = closestOnSegment(p, v, line[(i + 1) % line.length]);
         consider(p, edge.point, pxDist(p, edge.point), false);
       });
     }
@@ -579,7 +583,7 @@ overlay.addEventListener('dblclick', (e) => {
   if (align) return;
   if (mode === 'draw') { finishPolygon(); return; }
   const s = selShape();
-  if (!s || s.verts.length >= MAX_VERTS) return;
+  if (!s || s.ellipse || s.verts.length >= MAX_VERTS) return;
   const p = evtNorm(e);
   // Double-click on an edge of the selected shape inserts a vertex there.
   let best = null;
@@ -627,8 +631,8 @@ function nextShapeName() {
   return `Shape ${Math.max(0, ...nums) + 1}`;
 }
 
-function addShape(verts, name = nextShapeName()) {
-  const shape = makeShape(verts, selGroup().id, name);
+function addShape(verts, name = nextShapeName(), opts) {
+  const shape = makeShape(verts, selGroup().id, name, opts);
   change((st) => {
     // New shapes go to the top (front) of their group.
     const first = st.shapes.findIndex((x) => x.group === shape.group);
@@ -644,13 +648,7 @@ function addTriangle() {
   const h = 0.4, w = (h / aspect()) * 1.15;
   addShape([[0.5, 0.5 - h / 2], [0.5 + w / 2, 0.5 + h / 2], [0.5 - w / 2, 0.5 + h / 2]]);
 }
-function addCircle() {
-  const r = 0.2, n = 24;
-  addShape(Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-    return [0.5 + (Math.cos(a) * r) / aspect(), 0.5 + Math.sin(a) * r];
-  }));
-}
+function addCircle() { addShape(quadAt(0.5, 0.5, 0.4 / aspect(), 0.4), undefined, { ellipse: true }); }
 
 const COPY_OFFSET = [0.03, 0.03]; // copies are nudged slightly so both stay visible
 const shifted = (verts, [dx, dy]) => verts.map(([x, y]) => [x + dx, y + dy]);
@@ -666,7 +664,7 @@ function copySceneShapeLooks(st, pairs) {
 function duplicateShape() {
   const s = selShape();
   if (!s) return;
-  const copy = { ...makeShape(shifted(s.verts, COPY_OFFSET), s.group, `${s.name} copy`), hidden: !!s.hidden };
+  const copy = { ...makeShape(shifted(s.verts, COPY_OFFSET), s.group, `${s.name} copy`, { ellipse: s.ellipse }), hidden: !!s.hidden };
   change((st) => {
     st.shapes.splice(st.shapes.indexOf(s), 0, copy); // just above the original in the list
     copySceneShapeLooks(st, [[s.id, copy.id]]);
@@ -677,7 +675,7 @@ function duplicateShape() {
 function duplicateGroup(g) {
   const shapes = state.shapes.filter((s) => s.group === g.id);
   const copy = { ...structuredClone(g), id: newId('g'), name: `${g.name} copy` };
-  const copies = shapes.map((s) => ({ ...makeShape(shifted(s.verts, COPY_OFFSET), copy.id, s.name), hidden: !!s.hidden }));
+  const copies = shapes.map((s) => ({ ...makeShape(shifted(s.verts, COPY_OFFSET), copy.id, s.name, { ellipse: s.ellipse }), hidden: !!s.hidden }));
   change((st) => {
     st.groups.splice(st.groups.indexOf(g), 0, copy); // just above the original in the list
     st.shapes.push(...copies);
@@ -693,7 +691,7 @@ function duplicateGroup(g) {
 function duplicateSelection() {
   const multi = selShapes();
   if (multi.length >= 2) {
-    const copies = multi.map((sh) => ({ ...makeShape(shifted(sh.verts, COPY_OFFSET), sh.group, `${sh.name} copy`), hidden: !!sh.hidden }));
+    const copies = multi.map((sh) => ({ ...makeShape(shifted(sh.verts, COPY_OFFSET), sh.group, `${sh.name} copy`, { ellipse: sh.ellipse }), hidden: !!sh.hidden }));
     change((st) => {
       multi.forEach((sh, i) => st.shapes.splice(st.shapes.indexOf(sh), 0, copies[i])); // each just above its original
       copySceneShapeLooks(st, multi.map((sh, i) => [sh.id, copies[i].id]));
@@ -1281,6 +1279,28 @@ function pasteProperties() {
   showToast(targets.length > 1 ? `Pasted the properties of “${copiedProps.from}” to ${targets.length} groups` : `Pasted the properties of “${copiedProps.from}” to “${targets[0].name}”`);
 }
 
+// ---- Convert between ellipse and polygon (e.g. a hand-drawn circle into a true one)
+function convertItem() {
+  const shapes = selShapes();
+  const toEllipse = shapes.some((sh) => !sh.ellipse);
+  const n = shapes.filter((sh) => !!sh.ellipse !== toEllipse).length;
+  return { label: `Convert ${n > 1 ? `${n} Shapes ` : ''}to ${toEllipse ? 'Ellipse' : 'Polygon'}`, action: () => convertShapes(toEllipse), disabled: !n };
+}
+function convertShapes(toEllipse) {
+  const W = outputSize.w, H = outputSize.h;
+  change(() => selShapes().forEach((sh) => {
+    if (!!sh.ellipse === toEllipse) return;
+    if (toEllipse) {
+      // A quad keeps its corners (the ellipse fills it); other polygons get the ellipse that fits them best.
+      if (sh.verts.length !== 4) sh.verts = ellipseCorners(sh.verts, W, H);
+      sh.ellipse = true;
+    } else {
+      sh.verts = ellipseOutline(sh.verts, 24);
+      delete sh.ellipse;
+    }
+  }));
+}
+
 function selectionMenuItems() {
   const isGroup = !selShape();
   const many = selShapes().length > 1; // rename and reorder work on one item
@@ -1295,6 +1315,7 @@ function selectionMenuItems() {
       kbd: '⌥⌘V', action: pasteProperties, disabled: !copiedProps,
     },
     'sep',
+    ...(selShapes().length ? [convertItem(), 'sep'] : []), // (shapes only, not a group)
     { label: 'Bring to Front', kbd: '⌥⌘]', action: () => reorderSelection('front'), disabled: many || selectionAt('front') },
     { label: 'Send to Back', kbd: '⌥⌘[', action: () => reorderSelection('back'), disabled: many || selectionAt('back') },
     'sep',
@@ -1398,7 +1419,7 @@ function shapeRow(s, g) {
     ondragend: () => { draggingShapeId = null; clearDropMarks(); },
     title: 'Click to select · double-click to rename · drag to move',
   },
-  el('span', { class: 'shape-icon' }, s.verts.length === 4 ? '▱' : s.verts.length === 3 ? '△' : s.verts.length > 12 ? '◯' : '⬠'),
+  el('span', { class: 'shape-icon' }, s.ellipse ? '◯' : s.verts.length === 4 ? '▱' : s.verts.length === 3 ? '△' : s.verts.length > 12 ? '◯' : '⬠'),
   el('span', { class: 'name' }, s.name),
   moreButton(s.id, selectForMenu),
   eyeButton(s, 'shape'),
@@ -2903,7 +2924,15 @@ function drawOverlay() {
   for (const s of list) {
     const sel = selSet.has(s);
     const hidden = !visible.includes(s);
-    path(s.verts);
+    if (s.ellipse && sel && single) { // the corners that shape the ellipse, faintly
+      path(s.verts);
+      ctx.lineWidth = dpr;
+      ctx.strokeStyle = 'rgba(255, 210, 31, 0.35)';
+      ctx.setLineDash([3 * dpr, 3 * dpr]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    path(outlineOf(s));
     ctx.lineWidth = (sel ? 2 : 1) * dpr;
     ctx.strokeStyle = sel ? '#ffd21f' : 'rgba(255,255,255,0.45)';
     ctx.setLineDash(hidden ? [6 * dpr, 4 * dpr] : []);

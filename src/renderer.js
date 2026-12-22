@@ -71,7 +71,7 @@ function pixelAspect(verts, W, H) {
 const UNIFORMS = [
   'uBBox', 'uRes', 'uVerts', 'uCount', 'uInvH', 'uPerim', 'uBeats', 'uAudio', 'uMaster',
   'uEffect', 'uColA', 'uColB', 'uSpeed', 'uIntensity', 'uAudioAmt', 'uBorder', 'uSeed',
-  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uWave', 'uReverse', 'uView', 'uDim', 'uOpacity', 'uBlend',
+  'uIndex', 'uGroupSize', 'uCalib', 'uSelVert', 'uTex', 'uHasTex', 'uFit', 'uAspect', 'uVideoFx', 'uFxDepth', 'uTail', 'uWave', 'uReverse', 'uEllipse', 'uShapeInvH', 'uView', 'uDim', 'uOpacity', 'uBlend',
 ];
 
 const FIT_INDEX = { stretch: 0, cover: 1, contain: 2 };
@@ -376,6 +376,9 @@ export class Renderer {
         invH = shapeInvH(s.verts);
       }
       gl.uniformMatrix3fv(u.uInvH, true, invH);
+      const ellipse = !!s.ellipse && n === 4;
+      gl.uniform1i(u.uEllipse, ellipse ? 1 : 0);
+      if (ellipse) gl.uniformMatrix3fv(u.uShapeInvH, true, gb ? shapeInvH(s.verts) : invH);
       if (g.effect === 'stripes' || g.effect === 'gradient' || g.effect === 'rainbow') gl.uniform2fv(u.uWave, stripeWave(invH, g.angle ?? 135, rw, rh));
 
       const src = media ? media.source(g, project) : null; // video or photo

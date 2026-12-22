@@ -122,12 +122,14 @@ Every surface you want to light (a wall, a door, a window, a painting, a box) ge
 
 1. Choose a shape in the toolbar above the stage:
    - **Quad** (**Q**): a four-cornered shape. The most useful one: walls, doors, frames and boxes are quads in perspective.
-   - **Circle** and **Triangle**.
+   - **Circle** (**Ellipse**): a true, smooth ellipse inside four corners. Scale it into any oval and rotate it with the box handles; dragging a single corner tilts it in perspective, like a round mirror or clock on a wall seen from the side.
+   - **Triangle**.
    - **Polygon** (**P**): click corner by corner, press **↩** to finish. For irregular surfaces.
 2. Drag the shape's **corners** onto the corners of the surface in the photo. Drag **inside** the shape to move it as a whole.
 3. Useful while drawing:
    - Corners **snap** to other shapes' corners and edges, so neighbouring surfaces share an edge without gaps. Hold **⌘** to place freely, or press **S** to turn snapping off.
-   - **Double-click an edge** to add a corner, **⌥-click** a corner to remove it.
+   - **Double-click an edge** to add a corner, **⌥-click** a corner to remove it (not on an ellipse: it always has its four corners).
+   - **Convert to Ellipse** in a shape's **…** menu turns a polygon into the ellipse that fits it best (a quad: the ellipse inside its corners). Handy for round things traced by hand. **Convert to Polygon** goes the other way, if you want to bend an ellipse into another shape.
    - **⇧-drag** for fine adjustment, **arrow keys** to nudge by 1 px (⇧ for 10 px), **Tab** to step through a shape's corners. **Esc** goes from a selected corner back to the whole shape (with its scale and rotate handles); press it again to deselect.
    - Select several shapes with **⇧-click** or by dragging across an empty area. Then move, rotate (round handle) or scale (box corners) them together.
    - **⌘D** duplicates, **⌫** deletes, **⌘Z** undoes.

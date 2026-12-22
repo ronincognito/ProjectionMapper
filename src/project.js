@@ -32,8 +32,10 @@ export function makeGroup(name, effect = 'pulse', colorA = '#00e5ff', colorB = '
   return { ...GROUP_DEFAULTS, id: newId('g'), name, effect, colorA, colorB };
 }
 
-export function makeShape(verts, group, name) {
-  return { id: newId('s'), name, group, verts: verts.map((v) => [v[0], v[1]]) };
+/** A shape: a polygon of `verts`, or with `ellipse` the ellipse inside its 4 corners
+ *  (TL, TR, BR, BL; moving one corner gives the ellipse perspective, like a circle on an angled wall). */
+export function makeShape(verts, group, name, { ellipse = false } = {}) {
+  return { id: newId('s'), name, group, verts: verts.map((v) => [v[0], v[1]]), ...(ellipse ? { ellipse: true } : {}) };
 }
 
 export function quadAt(cx, cy, w, h) {
@@ -120,6 +122,7 @@ export function normalizeProject(p) {
       group: groupIds.has(s.group) ? s.group : out.groups[0].id,
       hidden: !!s.hidden,
       verts: s.verts.map((v) => [+v[0], +v[1]]),
+      ...(s.ellipse && s.verts.length === 4 ? { ellipse: true } : {}),
     }));
   out.refPhoto = normalizeRefPhoto(p.refPhoto);
   // Scenes saved before shape visibility was part of a scene: at that time visibility
