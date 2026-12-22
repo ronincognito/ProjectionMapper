@@ -67,3 +67,7 @@ How it works: each shape is drawn as its bounding box. The fragment shader tests
 - MIDI mapping (Web MIDI) for scenes and parameters
 - Crossfade length in beats, per-scene transitions and an automatic sequencer
 - Edge masks and soft-edge blending for multiple projectors
+
+## License
+
+[MIT](LICENSE)
